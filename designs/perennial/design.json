@@ -1,6 +1,6 @@
 {
   "title": "Perennial",
-  "description": "Something is asleep down there. Scroll slowly to wake it.",
+  "description": "Something is asleep down there. Scroll to wake it.",
   "date": "2026-12-24",
   "tools": ["three.js"],
   "cover": "cover.jpg",

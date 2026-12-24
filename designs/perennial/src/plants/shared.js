@@ -1,32 +1,72 @@
 import * as THREE from 'three';
 import { reachedAt } from '../timeline.js';
+import { Sway } from '../sway.js';
+import { DROOP } from '../cycle.js';
 
 // One set of uniforms drives every plant. uGrow is scroll progress.
+export const sway = new Sway();
 export const U = {
+  uLag: { value: sway.lag }, uPoke: { value: sway.poke }, uPokeAt: { value: sway.pokeAt }, uPokeFlex: { value: sway.pokeFlex }, uPokeTip: { value: sway.pokeTip },
   uGrow: { value: 0 },
+  uDecay: { value: 0 }, // 0 alive, 1 dead; see cycle.js
+  uDown: { value: new THREE.Vector3(0, -1, 0) }, // gravity in the skull's own space
   uTime: { value: 0 },
   uTrans: { value: 1 }, // light coming through petals and leaves
 };
 
+// The same formulas as onset() and wilt() in cycle.js.
+const WILT = /* glsl */ `
+float onset(float phase){ return fract(abs(phase) * 3.7) * 0.3; }
+float wiltOf(float phase){ float a = onset(phase); return smoothstep(a, a + 0.4, uDecay); }
+float holds(float when){ return 1.0 - smoothstep(when - 0.025, when, uDecay); } // 1 until it drops off
+`;
 const HEAD = /* glsl */ `
 #include <common>
-uniform float uGrow, uTime;
+uniform float uGrow, uTime, uDecay; uniform vec3 uDown, uLag[4], uPoke[4], uPokeTip[4]; uniform vec4 uPokeAt[4]; uniform float uPokeFlex[4];
 attribute float aPhase, aFlex;
-varying vec2 vP; varying float vTint; varying float vShade;
+varying vec2 vP; varying float vTint; varying float vShade; varying float vWilt;
+${WILT}
+float gWilt; // how dead this plant is
 float gFlex;
+float gSoft = 0.0; // 0 where a petal is attached, 1 at its edge
+float gLimp = 0.0; // 1 for things that bend along their length instead of tilting as one piece
 float ramp(float a, float b, float x){ return smoothstep(a, b, x); }
 vec3 sway(float phase, float flex){
   float a = uTime * 0.8 + phase * 0.35;
   vec3 d = vec3(sin(a) + 0.35 * sin(a * 2.7 + phase), 0.3 * sin(a * 1.6 + phase), cos(a * 0.83) + 0.3 * sin(a * 2.1));
   return d * min(flex * flex, 1.4) * 0.028;
 }
+// How far a point gives way to turning (uLag) and touching (uPoke). Roots stay put, tips move most.
+vec3 give(vec3 at, float phase, float flex){
+  vec3 d = cross(uLag[int(mod(floor(abs(phase) * 7.0), 4.0))], at) * min(flex * flex, 1.1);
+  d += uDown * wiltOf(phase) * ${DROOP.toFixed(2)} * flex * flex / (flex * flex + 0.25);
+  for (int i = 0; i < 4; i++) {
+    // only the touched stem moves, bending from its root like a rod; things on the bone only near the finger
+    vec3 r = at - uPokeAt[i].xyz;
+    float x = min(flex / uPokeFlex[i], 1.15);
+    d += uPoke[i] * step(abs(phase - uPokeAt[i].w), 0.00004) * (phase < 0.0 ? exp(-dot(r, r) * 60.0) : x * x);
+  }
+  return d;
+}
 `;
 const PROJECT = /* glsl */ `
 vec4 localPos = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
   localPos = instanceMatrix * localPos;
+  vec3 root = mix(instanceMatrix[3].xyz, localPos.xyz, gLimp);
+#else
+  vec3 root = localPos.xyz;
 #endif
-localPos.xyz += sway(aPhase, gFlex);
+vec3 bent = give(root, aPhase, gFlex);
+#ifdef USE_INSTANCING
+  vec3 tilt = cross(normalize(root), bent) * 1.5;
+  vec3 fold = vec3(0.0); // petals under the finger give way more than the head does
+  for (int i = 0; i < 4; i++) { vec3 r = localPos.xyz - uPokeTip[i]; fold += uPoke[i] * step(abs(aPhase - uPokeAt[i].w), 0.00004) * exp(-dot(r, r) * 45.0); }
+  // soft edges trail behind the middle
+  localPos.xyz += cross(tilt * (1.0 + 0.7 * gSoft) / (1.0 + 0.6 * length(tilt)), localPos.xyz - root) + fold * gSoft * 1.1;
+#endif
+// a negative phase marks what clings to the bone: it may tilt, but not slide
+localPos.xyz += sway(aPhase, gFlex) + (bent - normalize(root) * dot(bent, bent) * 0.6) * step(0.0, aPhase);
 vec4 mvPosition = modelViewMatrix * localPos;
 gl_Position = projectionMatrix * mvPosition;
 `;
@@ -46,6 +86,15 @@ const THROUGH = /* glsl */ `
 #endif
 `;
 
+// Dying: first the colour yellows and dulls, then it goes brown and dry.
+const DEAD = /* glsl */ `
+if (vWilt > 0.0) {
+  float grey = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+  vec3 faded = mix(diffuseColor.rgb, grey * vec3(1.55, 1.15, 0.4), 0.65);
+  vec3 dry = mix(vec3(0.060, 0.034, 0.016), vec3(0.34, 0.215, 0.10), smoothstep(0.0, 0.45, grey));
+  diffuseColor.rgb = mix(mix(diffuseColor.rgb, faded, smoothstep(0.0, 0.5, vWilt)), dry, smoothstep(0.3, 1.0, vWilt) * 0.92);
+}`;
+
 let serial = 0;
 /**
  * Patches a standard material, and builds a matching shadow material, so that both
@@ -59,10 +108,10 @@ export function plantMaterial({ attrs = '', deform, color = '', through = 0.5, s
       .replace('#include <common>', `${HEAD}${attrs}\nvoid deform(inout vec3 p, inout vec3 n){ ${deform} }`)
       .replace('#include <project_vertex>', PROJECT);
     if (depth) {
-      shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', 'gFlex = aFlex; vec3 transformed = position; vec3 dN = vec3(0.0,1.0,0.0); deform(transformed, dN);');
+      shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', 'gFlex = aFlex; gWilt = wiltOf(aPhase); vec3 transformed = position; vec3 dN = vec3(0.0,1.0,0.0); deform(transformed, dN); vWilt = gWilt;');
     } else {
       shader.vertexShader = shader.vertexShader
-        .replace('#include <beginnormal_vertex>', 'gFlex = aFlex; vTint = 0.0; vP = vec2(0.0); vec3 dP = position; vec3 objectNormal = normal; deform(dP, objectNormal); vShade = mix(0.3, 1.0, smoothstep(0.02, 0.34, gFlex));')
+        .replace('#include <beginnormal_vertex>', 'gFlex = aFlex; gWilt = wiltOf(aPhase); vTint = 0.0; vP = vec2(0.0); vec3 dP = position; vec3 objectNormal = normal; deform(dP, objectNormal); vWilt = gWilt; vShade = mix(0.3, 1.0, smoothstep(0.02, 0.34, gFlex));')
         .replace('#include <begin_vertex>', 'vec3 transformed = dP;')
         .replace('#include <worldpos_vertex>', WORLD);
     }
@@ -71,8 +120,8 @@ export function plantMaterial({ attrs = '', deform, color = '', through = 0.5, s
   material.onBeforeCompile = (shader) => {
     vertex(shader, false);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTrans; varying vec2 vP; varying float vTint; varying float vShade;')
-      .replace('#include <color_fragment>', `#include <color_fragment>\n{ ${color} }\ndiffuseColor.rgb *= mix(0.45, 1.0, vShade);`)
+      .replace('#include <common>', '#include <common>\nuniform float uTrans; varying vec2 vP; varying float vTint; varying float vShade; varying float vWilt;')
+      .replace('#include <color_fragment>', `#include <color_fragment>\n{ ${color} }\n${DEAD}\ndiffuseColor.rgb *= mix(0.45, 1.0, vShade);`)
       .replace('#include <lights_fragment_end>', THROUGH.replace('THROUGH', through.toFixed(3)));
   };
   if (sameNormal) {

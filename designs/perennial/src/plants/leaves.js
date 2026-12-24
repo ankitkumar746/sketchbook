@@ -46,12 +46,12 @@ const ATTRS = 'attribute vec2 aBirth; attribute float aTint;';
 const UNFOLD = `
   float x = clamp((uGrow - aBirth.x) / aBirth.y, 0.0, 1.0);
   float g = x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
-  float f = (1.0 - g) * 1.35;
+  float f = (1.0 - g) * 1.35 + gWilt * 1.0; // curls up as it dries
   float px = p.x;
   p.x = px * cos(f);
-  p.z += abs(px) * sin(f) + (1.0 - g) * p.y * p.y * 0.8;
+  p.z += abs(px) * sin(f) + (1.0 - g) * p.y * p.y * 0.8 - gWilt * p.y * p.y * 0.45;
   n = normalize(vec3(n.x - sign(px) * sin(f), n.y, n.z));
-  p *= g;
+  p *= g * (1.0 - 0.25 * gWilt) * holds(onset(aPhase) + 0.2 + 0.45 * fract(aTint * 13.7));
   vP = uv; vTint = aTint;`;
 const leafColour = (veins) => `
   vec3 deep = mix(vec3(0.030,0.095,0.040), vec3(0.075,0.150,0.030), vTint);
@@ -63,12 +63,14 @@ const leafColour = (veins) => `
 
 function batch(geometry, veins, list) {
   const material = plantMaterial({ attrs: ATTRS, deform: UNFOLD, color: leafColour(veins), through: 0.85, roughness: 0.48 });
-  return instances(geometry, material, list.map((l) => l.matrix), {
+  const mesh = instances(geometry, material, list.map((l) => l.matrix), {
     aBirth: [2, list.flatMap((l) => [l.birth, l.dur])],
     aTint: [1, list.map((l) => l.tint)],
     aPhase: [1, list.map((l) => l.phase)],
     aFlex: [1, list.map((l) => l.flex)],
   });
+  mesh.userData.list = list;
+  return mesh;
 }
 
 export function buildLeaves(stems, random) {

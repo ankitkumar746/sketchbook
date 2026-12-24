@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-/** Loose petals. Position is a function of time, fading in with the last stretch of scroll. */
-export function buildPetals(count, random) {
+/** One loose petal, cupped, 1 long and centred. */
+export function petalShape() {
   const g = new THREE.PlaneGeometry(1, 1, 4, 5);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -9,27 +9,33 @@ export function buildPetals(count, random) {
     p.setXYZ(i, u * 0.5 * Math.sin(Math.PI * (0.1 + 0.72 * v)), v - 0.5, 0.28 * u * u - 0.3 * (v - 0.5) ** 2);
   }
   g.computeVertexNormals();
-  g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(Float32Array.from({ length: count * 4 }, () => random()), 4));
+  return g;
+}
+
+/** Loose petals. They fall along a path set by time, plus whatever pushes they have had on the way down. */
+export function buildPetals(count, random) {
+  const g = petalShape();
+  const seed = Float32Array.from({ length: count * 4 }, () => random());
+  const at = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3), state = new THREE.InstancedBufferAttribute(new Float32Array(count * 2), 2);
+  g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 4));
+  g.setAttribute('aAt', at); g.setAttribute('aState', state); // aState: how far it has fallen (0..1), extra tumble
   const uniforms = { uFall: { value: 0 }, uTime: { value: 0 } };
   const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.55 });
   material.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec4 aSeed; uniform float uFall, uTime; varying float vPick; varying float vAlong;
+        attribute vec4 aSeed; attribute vec3 aAt; attribute vec2 aState; uniform float uFall, uTime; varying float vPick; varying float vAlong;
         mat3 spin(float a, float b){ float c = cos(a), s = sin(a), d = cos(b), e = sin(b);
           return mat3(c,0.,-s, 0.,1.,0., s,0.,c) * mat3(1.,0.,0., 0.,d,e, 0.,-e,d); }`)
       .replace('#include <beginnormal_vertex>', `
-        float t = uTime * (0.045 + 0.03 * aSeed.w) + aSeed.x;
-        float f = fract(t);
-        mat3 turn = spin(uTime * (0.4 + aSeed.y) + aSeed.z * 6.3, uTime * (0.5 + aSeed.x) + aSeed.y * 6.3);
+        float f = aState.x;
+        mat3 turn = spin(uTime * (0.4 + aSeed.y) + aSeed.z * 6.3 + aState.y, uTime * (0.5 + aSeed.x) + aSeed.y * 6.3 + aState.y * 0.7);
         vPick = fract(aSeed.z * 7.7); vAlong = uv.y;
         vec3 objectNormal = turn * normal;`)
       .replace('#include <begin_vertex>', `
         float size = (0.05 + 0.045 * aSeed.y) * uFall * smoothstep(0.0, 0.08, f) * (1.0 - smoothstep(0.9, 1.0, f));
-        vec3 transformed = turn * position * size;
-        transformed += vec3((aSeed.y - 0.5) * 4.6 + 0.35 * sin(uTime * 0.6 + aSeed.x * 20.0) + f * 0.5,
-                            2.1 - f * 4.4, (aSeed.z - 0.4) * 2.8 + 0.2 * cos(uTime * 0.5 + aSeed.w * 20.0));`);
+        vec3 transformed = turn * position * size + aAt;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vPick; varying float vAlong;')
       .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(vPick > 0.45 ? vec3(0.76,0.06,0.035) : vec3(0.86,0.80,0.76), vec3(0.80,0.30,0.20), 0.25 * vAlong);')
@@ -39,6 +45,42 @@ export function buildPetals(count, random) {
   for (let i = 0; i < count; i++) mesh.setMatrixAt(i, new THREE.Matrix4());
   mesh.frustumCulled = false;
   mesh.userData.uniforms = uniforms;
+  const pushed = Array.from({ length: count }, () => ({ off: new THREE.Vector3(), speed: new THREE.Vector3(), tumble: 0, fallen: 0 }));
+  const here = new THREE.Vector3(), away = new THREE.Vector3();
+  const clear = (q) => { q.off.set(0, 0, 0); q.speed.set(0, 0, 0); q.tumble = 0; };
+  Object.assign(mesh.userData, {
+    pushed, at,
+    reset() { pushed.forEach(clear); },
+    /** Puts every petal where it belongs at this time. dt moves the pushed ones along. */
+    place(time, dt = 0) {
+      pushed.forEach((q, i) => {
+        const [x, y, z, w] = seed.subarray(i * 4, i * 4 + 4);
+        const f = (time * (0.045 + 0.03 * w) + x) % 1;
+        if (f < q.fallen) clear(q); // back at the top, where it is still invisible
+        q.fallen = f;
+        q.off.addScaledVector(q.speed, dt);
+        q.tumble += q.speed.length() * 5 * dt;
+        q.speed.multiplyScalar(Math.exp(-1.3 * dt)); // the air slows it down, but it keeps its new path
+        at.setXYZ(i, (y - 0.5) * 4.6 + 0.35 * Math.sin(time * 0.6 + x * 20) + f * 0.5 + q.off.x, 2.1 - f * 4.4 + q.off.y, (z - 0.4) * 2.8 + 0.2 * Math.cos(time * 0.5 + w * 20) + q.off.z);
+        state.setXY(i, f, q.tumble);
+      });
+      at.needsUpdate = state.needsUpdate = true;
+    },
+    /** A puff of air along `ray`. Nearby petals feel it most. */
+    puff(ray, strength) {
+      pushed.forEach((q, i) => {
+        here.fromBufferAttribute(at, i);
+        ray.closestPointToPoint(here, away);
+        away.subVectors(here, away);
+        const d = away.length();
+        if (d > 1.1) return;
+        away.normalize().addScaledVector(ray.direction, 0.45);
+        away.y += 0.25; // a little lift
+        q.speed.addScaledVector(away, 1.5 * strength * Math.exp(-d * d * 4)).clampLength(0, 2.5);
+      });
+    },
+  });
+  mesh.userData.place(0);
   return mesh;
 }
 

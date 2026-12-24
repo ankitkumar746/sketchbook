@@ -51,9 +51,10 @@ export function buildFerns(fronds) {
       float px = p.x * spread;
       float across = abs(p.x) * 4.0;
       vec3 q = vec3(px, c.x, c.y) + T * p.y * spread - N * p.z * mix(-1.5, 1.0, spread);
+      q.x *= 1.0 - 0.45 * gWilt; // leaflets fold in as it dries
       p = q * smoothstep(0.0, 0.25, x) * mix(0.55, 1.0, u);
       n = normalize(-N + vec3(sign(px) * across * 0.5, 0.0, 0.0));
-      gFlex = aFlex * aS;
+      gFlex = aFlex * aS; gLimp = 1.0;
       vP = vec2(across, aS); vTint = aTint;`,
     color: `
       diffuseColor.rgb = mix(vec3(0.045,0.13,0.035), vec3(0.17,0.30,0.055), clamp(vP.y * 0.75 + vTint * 0.35, 0.0, 1.0));
@@ -97,12 +98,14 @@ export function buildMoss(bin, share, random) {
     attrs: 'attribute float aBirth, aTint;',
     deform: `
       float g = smoothstep(aBirth, aBirth + 0.18, uGrow);
-      p *= g;
+      float spot = 0.55 * fract(aTint * 5.3); // moss dies in patches
+      gWilt = smoothstep(spot, spot + 0.4, uDecay);
+      p *= g * (1.0 - 0.4 * gWilt);
       vP = vec2(0.0, position.y / 0.036); vTint = aTint;`,
     color: 'diffuseColor.rgb = mix(mix(vec3(0.030,0.055,0.012), vec3(0.055,0.085,0.018), vTint), mix(vec3(0.10,0.17,0.035), vec3(0.30,0.33,0.06), vTint), vP.y);',
     through: 0.4, roughness: 0.9, sameNormal: true,
   });
   return instances(g, material, matrices, {
-    aBirth: [1, birth], aTint: [1, tint], aPhase: [1, birth.map(() => 0)], aFlex: [1, birth.map(() => 0.34)],
+    aBirth: [1, birth], aTint: [1, tint], aPhase: [1, birth.map(() => -1)], aFlex: [1, birth.map(() => 0.34)],
   }, { cast: false });
 }

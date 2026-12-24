@@ -20,12 +20,12 @@ export async function loadSkull(base) {
   gltf.scene.traverse((o) => { if (o.isMesh) mesh = o; });
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, aoMap: ao, aoMapIntensity: 1 });
   material.onBeforeCompile = (s) => {
-    s.uniforms.uGrow = U.uGrow;
+    s.uniforms.uGrow = U.uGrow; s.uniforms.uDecay = U.uDecay;
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 _moss; varying float vMoss; varying vec3 vBone;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMoss = _moss.x; vBone = position;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uGrow; varying float vMoss; varying vec3 vBone;\n${NOISE3}\nfloat gMoss; uniform mat3 normalMatrix;
+      .replace('#include <common>', `#include <common>\nuniform float uGrow, uDecay; varying float vMoss; varying vec3 vBone;\n${NOISE3}\nfloat gMoss; uniform mat3 normalMatrix;
 float relief(vec3 p){ return n3(p * 31.0) * 0.5 + n3(p.yzx * 73.0 + p * 21.0) * 0.22; }`)
       .replace('#include <color_fragment>', `
         float cavity = texture2D(aoMap, vAoMapUv).r;
@@ -37,7 +37,9 @@ float relief(vec3 p){ return n3(p * 31.0) * 0.5 + n3(p.yzx * 73.0 + p * 21.0) * 
         bone *= 1.0 - 0.16 * smoothstep(0.6, 0.95, pits);
         gMoss = smoothstep(vMoss - 0.02, vMoss + 0.18, uGrow) * (1.0 - step(0.985, vMoss));
         gMoss *= smoothstep(0.05, 0.6, gMoss + fine * 0.55 - 0.1);
-        diffuseColor.rgb = mix(bone, mix(vec3(0.035,0.06,0.014), vec3(0.12,0.16,0.035), fine), gMoss * 0.92);`)
+        vec3 green = mix(vec3(0.035,0.06,0.014), vec3(0.12,0.16,0.035), fine);
+        green = mix(green, mix(vec3(0.05,0.03,0.014), vec3(0.17,0.11,0.05), fine), smoothstep(0.0, 0.9, uDecay * 1.3 - 0.3 * broad)); // dead moss
+        diffuseColor.rgb = mix(bone, green, gMoss * 0.92);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness + 0.18 * (fine - 0.4), 0.95, gMoss);')
       .replace('#include <normal_fragment_maps>', `
         {

@@ -46,6 +46,7 @@ export function buildStems(stems) {
       float x = clamp((uGrow - aWindow.x) / (aWindow.y - aWindow.x), 0.0, 1.0);
       float g = x * x * (3.0 - 2.0 * x);
       p = mix(aCentre, p, step(0.0001, x) * smoothstep(-0.004, 0.14, g * 1.004 - aT + 0.02 * step(1.0, x)));
+      p = mix(aCentre, p, 1.0 - 0.45 * gWilt); // dries thin
       vTint = aT;`,
     color: 'diffuseColor.rgb = mix(vec3(0.115,0.135,0.045), vec3(0.20,0.33,0.09), vTint);',
     through: 0.1, side: THREE.FrontSide, roughness: 0.7,

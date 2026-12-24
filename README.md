@@ -8,7 +8,7 @@ Interactive visual experiments for the browser: 3D, generative art and motion.
 
 | Design | What it does | Made with |
 |---|---|---|
-| [Perennial](designs/perennial/) | Something is asleep down there. Scroll slowly to wake it | three.js |
+| [Perennial](designs/perennial/) | Something is asleep down there. Scroll to wake it | three.js |
 
 ## Folders
 

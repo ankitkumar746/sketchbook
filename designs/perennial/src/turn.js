@@ -8,6 +8,7 @@ export class Turn {
   spin = new THREE.Vector2(); // radians per second, kept after letting go
   moved = new THREE.Vector2();
   held = false;
+  auto = 0; // radians per second it keeps turning by itself, left to right
 
   /** x turns it sideways, y tips it. Both in radians, as seen on screen. */
   by(x, y) {
@@ -24,10 +25,13 @@ export class Turn {
       const k = 1 - Math.exp(-dt * 18);
       this.spin.x += (this.moved.x / dt - this.spin.x) * k;
       this.spin.y += (this.moved.y / dt - this.spin.y) * k;
-    } else if (this.spin.lengthSq() > 1e-5) {
+    } else {
+      const k = Math.exp(-dt * (this.auto ? 1.8 : 2.6));
+      this.spin.x = this.auto + (this.spin.x - this.auto) * k;
+      this.spin.y *= k;
+      if (!this.auto && this.spin.lengthSq() < 1e-5) this.spin.set(0, 0);
       this.by(this.spin.x * dt, this.spin.y * dt);
-      this.spin.multiplyScalar(Math.exp(-dt * 2.6));
-    } else this.spin.set(0, 0);
+    }
     this.moved.set(0, 0);
   }
   reset() { this.q.identity(); this.spin.set(0, 0); this.moved.set(0, 0); this.held = false; }

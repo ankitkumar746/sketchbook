@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 import sharp from 'sharp';
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i < 0 ? d : process.argv[i + 1]; };
 const url = arg('url', 'http://localhost:5173');
-const only = arg('only', '');
+const only = arg('only', '').split(',').filter(Boolean); // e.g. --only touch,turn
 const gpu = ['--use-angle=metal', '--enable-gpu'];
 const browser = await chromium.launch({ args: gpu });
 let failed = 0;
@@ -21,7 +21,7 @@ const checks = {
   async scrollBack() {
     const page = await open({ reducedMotion: 'reduce' });
     const at = async (p) => { await page.evaluate((q) => window.__bloom.show(q), p); return sharp(await page.screenshot()).blur(3).raw().toBuffer(); };
-    await page.addStyleTag({ content: 'main, .backdrops { display: none !important }' });
+    await page.addStyleTag({ content: 'main, .options { display: none !important }' });
     const worst = (a, b) => a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i])), 0);
     // Film grain is random per frame, so compare against two shots taken with no scrolling between them.
     const first = await at(0.45), again = await at(0.45);
@@ -30,18 +30,25 @@ const checks = {
     const grain = worst(first, again), trip = worst(first, back);
     report('scrolling to the end and back restores the same picture', trip <= grain + 2 && worst(first, away) > 40, `difference ${trip}/255, grain alone ${grain}/255`);
   },
-  async reload() {
-    const page = await open();
-    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight * 0.6));
-    await page.waitForTimeout(1500);
-    await page.reload();
-    await page.waitForFunction(() => document.documentElement.classList.contains('ready'));
-    const { p } = await page.evaluate(() => window.__bloom.state);
-    report('reload mid-page starts there', p > 0.4, `p=${p.toFixed(2)}`);
-    await page.evaluate(() => scrollTo(0, 1e9));
-    await page.waitForTimeout(2500);
-    const end = await page.evaluate(() => [window.__bloom.state.p, getComputedStyle(document.documentElement).getPropertyValue('--end')]);
-    report('scrolling to the bottom reaches the end', end[0] === 1 && Number(end[1]) === 1, `p=${end[0]}`);
+  async play() {
+    const page = await open({}, '/?seconds=3');
+    const state = () => page.evaluate(() => window.__bloom.state);
+    const until = (f) => page.waitForFunction(f, null, { timeout: 15000 });
+    await page.waitForTimeout(500);
+    report('waits at the start until someone scrolls', (await state()).p === 0);
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, 3); await page.waitForTimeout(400);
+    report('a tiny nudge does not start it', (await state()).p === 0);
+    await page.mouse.wheel(0, 60); await until(() => window.__bloom.state.p === 1);
+    report('one scroll plays it to the end', Number(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--end'))) === 1);
+    await page.mouse.wheel(0, -60); await until(() => window.__bloom.state.p === 0);
+    report('one scroll the other way plays it all the way back', (await state()).p === 0);
+    await page.mouse.wheel(0, 60); await until(() => window.__bloom.state.p > 0.45);
+    await page.mouse.wheel(0, -60); await until(() => window.__bloom.state.p === 0);
+    report('it can be turned round half way', true);
+    await page.keyboard.press('ArrowDown'); await until(() => window.__bloom.state.p === 1);
+    await page.keyboard.press('Home'); await until(() => window.__bloom.state.p < 0.5);
+    report('keys work too', true);
     report('no errors in the console', page.errors.length === 0, page.errors.join(' | ').slice(0, 300));
   },
   async switcher() {
@@ -49,12 +56,17 @@ const checks = {
     await page.locator('input[value=night]').focus();
     await page.keyboard.press('ArrowRight');
     report('backdrop changes by keyboard and is kept in the address', page.url().includes('bg=plate'), page.url());
+    const shown = () => page.evaluate(() => Number(getComputedStyle(document.querySelector('.options')).opacity));
+    await page.evaluate(() => document.activeElement.blur());
+    await page.mouse.move(400, 500); await page.waitForTimeout(500);
+    const away = await shown(); await page.mouse.move(1200, 40); await page.waitForTimeout(500);
+    report('options are hidden until the pointer goes there', away === 0 && (await shown()) === 1);
     await page.setViewportSize({ width: 700, height: 900 });
     const wide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     report('no sideways scroll after resizing', wide);
   },
   async turn() {
-    const page = await open();
+    const page = await open({}, '/?seconds=2');
     const facing = () => page.evaluate(() => window.__bloom.state.facing);
     const drag = async (dx, dy, hold) => {
       await page.mouse.move(640, 400); await page.mouse.down();
@@ -65,7 +77,7 @@ const checks = {
     const start = await facing();
     await drag(200, 0, 400);
     report('faces front before scrolling, and a drag does nothing yet', start[2] > 0.995 && (await facing())[2] > 0.995, start.map((v) => v.toFixed(3)).join(' '));
-    const end = async () => { await page.evaluate(() => scrollTo(0, 1e9)); await page.waitForFunction(() => window.__bloom.state.p === 1); await page.waitForTimeout(100); };
+    const end = async () => { await page.mouse.wheel(0, 100); await page.waitForFunction(() => window.__bloom.state.p === 1); await page.waitForTimeout(100); };
     await end();
     const front = await facing();
     report('faces exactly front at the end, wherever the mouse is', front[2] > 0.99999, front.map((v) => v.toFixed(4)).join(' '));
@@ -74,14 +86,64 @@ const checks = {
     await drag(0, 200, 400); const down = await facing();
     await drag(0, -400, 400); const up = await facing();
     report('drag turns it right, back, down and up', side[0] > 0.6 && home[2] > 0.98 && down[1] < -0.6 && up[1] > 0.6, [side, home, down, up].map((v) => v.map((n) => n.toFixed(2)).join(' ')).join(' | '));
-    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight * 0.4));
+    await page.mouse.wheel(0, -100);
     await page.waitForFunction(() => window.__bloom.state.p < 0.6);
     await end();
-    report('scrolling away and back returns it to the front', (await facing())[2] > 0.99999);
+    report('playing back and forth returns it to the front', (await facing())[2] > 0.99999);
     report('no errors while turning', page.errors.length === 0, page.errors.join(' | ').slice(0, 300));
   },
+  async touch() {
+    const page = await open({}, '/?seconds=2');
+    await page.mouse.move(640, 400); await page.mouse.wheel(0, 100);
+    await page.waitForFunction(() => window.__bloom.state.p === 1); await page.waitForTimeout(2500);
+    const spot = await page.evaluate(() => {
+      const { heads, figure, stage } = window.__bloom, h = heads[0].list[1].now.pos.clone();
+      figure.updateMatrixWorld(); h.applyMatrix4(figure.matrixWorld).project(stage.camera);
+      return [(h.x + 1) / 2 * innerWidth, (1 - h.y) / 2 * innerHeight];
+    });
+    const most = () => page.evaluate(() => Math.max(...window.__bloom.sway.poke.map((v) => v.length())));
+    const before = (await page.evaluate(() => window.__bloom.state.facing))[2];
+    await page.mouse.click(...spot); await page.waitForTimeout(120);
+    const hit = await most(); await page.waitForTimeout(4000);
+    report('a clicked flower gives way and comes back', hit > 0.02 && (await most()) < 0.002, `moved ${hit.toFixed(3)}`);
+    report('a click does not turn the skull', Math.abs(before - (await page.evaluate(() => window.__bloom.state.facing))[2]) < 1e-6);
+    await page.mouse.click(660, 240); await page.waitForTimeout(100);
+    report('clicking bare bone moves no plant', (await most()) < 0.002, `${await most()}`);
+    const blown = async (hold) => {
+      await page.evaluate(() => window.__bloom.petals.userData.reset());
+      await page.mouse.move(250, 400); await page.mouse.down(); await page.waitForTimeout(hold); await page.mouse.up();
+      return page.evaluate(() => Math.max(...window.__bloom.petals.userData.pushed.map((q) => q.speed.length())));
+    };
+    const quick = await blown(0), slow = await blown(700);
+    report('a quick click blows petals harder than a slow one', quick > 1.5 * slow && slow > 0, `${quick.toFixed(2)} against ${slow.toFixed(2)}`);
+    await page.mouse.move(1200, 40); await page.locator('.spin').first().click(); await page.waitForTimeout(3000);
+    const f = await page.evaluate(() => window.__bloom.state.facing);
+    report('"Keep turning" turns it left to right and is kept in the address', f[0] > 0.4 && page.url().includes('spin=1'), f.map((v) => v.toFixed(2)).join(' '));
+    report('no errors while touching', page.errors.length === 0, page.errors.join(' | ').slice(0, 300));
+  },
+  async cycle() {
+    const page = await open({}, '/?seconds=2&turning=2.5&spin=decay'); // 8 s for each turn
+    const now = () => page.evaluate(() => { const { cycle: c, shed, state } = window.__bloom; return { grow: c.grow, decay: c.decay, loose: shed.loose.filter((l) => l.alive).length, p: state.p }; });
+    const until = (f) => page.waitForFunction(f, null, { timeout: 20000 });
+    await page.mouse.move(640, 400); await page.mouse.wheel(0, 100);
+    await until(() => window.__bloom.state.p > 0.7);
+    report('nothing decays while it comes up', (await now()).decay === 0);
+    await until(() => window.__bloom.cycle.decay > 0.6);
+    report('petals drop as it dies', (await now()).loose > 20, `${(await now()).loose} in the air`);
+    await until(() => window.__bloom.cycle.grow < 0.1); await until(() => window.__bloom.cycle.grow > 0.9);
+    report('it goes bare and grows back', (await now()).decay === 0);
+    await until(() => window.__bloom.cycle.decay > 0.3);
+    await page.mouse.wheel(0, -100); await until(() => window.__bloom.state.p === 0);
+    await page.mouse.move(1000, 40); await page.locator('.spin:has(:checked)').click();
+    await page.mouse.wheel(0, 100); await until(() => window.__bloom.state.p === 1); await page.waitForTimeout(500);
+    const back = await now();
+    report('after going down and up again it is in full bloom, without decay', back.grow === 1 && back.decay === 0, JSON.stringify(back));
+    await page.locator('.spin:has([value=fade])').click(); await page.locator('.spin:has([value="1"])').click();
+    report('only one kind of turning at a time', (await page.locator('.spin input:checked').count()) === 1 && page.url().includes('spin=1'));
+    report('no errors in the life and death cycle', page.errors.length === 0, page.errors.join(' | ').slice(0, 300));
+  },
   async turnTouch() {
-    const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, '/?seconds=2');
     const cdp = await page.context().newCDPSession(page);
     const swipe = async (x, y, dx, dy) => {
       const send = (type, k) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + dx * k, y: y + dy * k }] });
@@ -89,13 +151,18 @@ const checks = {
       for (let i = 1; i <= 10; i++) { await send('touchMove', i / 10); await page.waitForTimeout(16); }
       await page.waitForTimeout(200); await send('touchEnd', 1); await page.waitForTimeout(500);
     };
-    await page.evaluate(() => scrollTo(0, 1e9));
+    await swipe(195, 600, 0, -150);
     await page.waitForFunction(() => window.__bloom.state.p === 1);
-    const now = () => page.evaluate(() => [scrollY, window.__bloom.state.facing[1]]);
-    const a = await now(); await swipe(195, 422, 0, 120); const b = await now();
-    report('a finger on the skull tips it without scrolling', Math.abs(a[0] - b[0]) < 1 && b[1] < -0.3, `facing y ${b[1].toFixed(2)}`);
-    await swipe(195, 90, 0, 300); const c = await now();
-    report('a finger off the skull still scrolls', c[0] < b[0] - 150, `${b[0].toFixed(0)} to ${c[0].toFixed(0)}`);
+    report('one swipe up plays it to the end', true);
+    const now = () => page.evaluate(() => [window.__bloom.state.p, window.__bloom.state.facing[1]]);
+    await swipe(195, 422, 0, 120); const b = await now();
+    report('a finger on the skull tips it without playing it back', b[0] === 1 && b[1] < -0.3, `facing y ${b[1].toFixed(2)}`);
+    await swipe(195, 90, 0, 150);
+    await page.waitForFunction(() => window.__bloom.state.p === 0);
+    report('a swipe down beside the skull plays it back', true);
+    const url0 = page.url();
+    await page.touchscreen.tap(360, 40); await page.waitForTimeout(600);
+    report('on a phone, a tap in the corner shows the options without picking one', page.url() === url0 && await page.evaluate(() => getComputedStyle(document.querySelector('.options')).opacity === '1'));
   },
   async reduced() {
     const page = await open({ reducedMotion: 'reduce' });
@@ -104,7 +171,7 @@ const checks = {
   },
   async lostContext() {
     const page = await open({ reducedMotion: 'reduce' });
-    await page.addStyleTag({ content: 'main, .backdrops { display: none !important }' });
+    await page.addStyleTag({ content: 'main, .options { display: none !important }' });
     const shot = async () => { await page.evaluate(() => window.__bloom.show(1)); return sharp(await page.screenshot()).blur(3).raw().toBuffer(); };
     const before = await shot();
     await page.evaluate(() => new Promise((done) => {
@@ -144,25 +211,33 @@ const checks = {
     await b.close();
   },
 };
-async function fps() {
-  const page = await open({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+async function fps(name, path, wait) {
+  const page = await open({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }, path);
   await page.waitForTimeout(800);
+  await page.evaluate(() => dispatchEvent(new WheelEvent('wheel', { deltaY: 100 })));
+  await page.waitForTimeout(wait);
   const r = await page.evaluate(() => new Promise((done) => {
-    const ms = []; let last = 0; const t0 = performance.now(), max = document.documentElement.scrollHeight - innerHeight;
+    const ms = []; let last = 0; const t0 = performance.now();
     const step = (t) => {
       if (last) ms.push(t - last); last = t;
-      const k = (performance.now() - t0) / 9000;
-      scrollTo(0, max * Math.min(1, k));
-      if (k < 1.25) requestAnimationFrame(step); else done(ms);
+      if (performance.now() - t0 < 11000) requestAnimationFrame(step); else done(ms);
     };
     requestAnimationFrame(step);
   }));
   const state = await page.evaluate(() => window.__bloom?.state);
   const s = [...r].sort((a, b) => a - b), q = (f) => s[Math.floor(s.length * f)].toFixed(1);
-  report('frame rate over a full scroll, 1440x900 at 2x', 1000 / (r.reduce((a, b) => a + b) / r.length) > 40,
+  report(`frame rate ${name}, 1440x900 at 2x`, 1000 / (r.reduce((a, b) => a + b) / r.length) > 40,
     `mean ${(1000 / (r.reduce((a, b) => a + b) / r.length)).toFixed(0)} fps, median ${q(0.5)} ms, p95 ${q(0.95)} ms, worst ${q(0.999)} ms, final dpr ${state?.dpr}`);
 }
-if (only !== 'fps') await Promise.all(Object.entries(checks).filter(([k]) => !only || k === only).map(([k, f]) => f().catch((e) => report(k, false, e.message.slice(0, 300)))));
-if (!only || only === 'fps') await fps(); // alone, so nothing else is using the GPU
+// One at a time, closing pages in between: several 3D pages at once can fill a small computer's memory.
+for (const [k, f] of Object.entries(checks)) {
+  if (only.length && !only.includes(k)) continue;
+  await f().catch((e) => report(k, false, e.message.slice(0, 300)));
+  for (const c of browser.contexts()) await c.close();
+}
+if (!only.length || only.includes('fps')) {
+  await fps('while it plays', '/?seconds=9&spin=1', 0);
+  await fps('while it decays', '/?seconds=2&spin=decay', 4500);
+} // alone, so nothing else is using the GPU
 await browser.close();
 process.exit(failed ? 1 : 0);

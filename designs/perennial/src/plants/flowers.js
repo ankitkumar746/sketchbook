@@ -7,14 +7,18 @@ import { rng } from '../rng.js';
 /** Flat grid of petals. The shader bends each into shape, so it can open. */
 function petals(layers, cols, rows) {
   const random = rng(5);
+  const list = [];
   const parts = layers.flatMap(([n, offset, layer]) => Array.from({ length: n }, (_, i) => {
     const g = new THREE.PlaneGeometry(2, 1, cols, rows).translate(0, 0.5, 0);
     const angle = ((i + offset) / n) * Math.PI * 2;
     const seed = random();
+    list.push([angle, layer, seed]);
     g.setAttribute('aPetal', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [angle, layer, seed]).flat(), 3));
     return g;
   }));
-  return mergeGeometries(parts);
+  const all = mergeGeometries(parts);
+  all.userData = { list };
+  return all;
 }
 // A petal is an arc of constant bend, swept around the flower's axis.
 const PETAL = `
@@ -23,6 +27,7 @@ const PETAL = `
   float v = p.y * (1.0 - uShape.z * u * u);
   float a0 = mix(uShut.x, uOpen.x, b) + (aPetal.z - 0.5) * 0.3 * b - aPetal.y * uLayer.x * b;
   float k = mix(uShut.y, uOpen.y, b);
+  a0 += 0.3 * gWilt; k -= 1.1 * gWilt; // hangs open and curls at the edge
   if (abs(k) < 0.02) k = 0.02; // the bend passes through zero as some petals open
   float L = uShape.x * mix(uShut.z, 1.0, b) * (1.0 - aPetal.y * uLayer.z);
   float a = a0 + k * v;
@@ -31,14 +36,15 @@ const PETAL = `
   float wide = uShape.y * mix(1.0, sqrt(max(0.0, 1.0 - v * v * v * v)), uShape.w) * mix(1.25, 1.0, b);
   float phi = aPetal.x + u * wide;
   float w1 = u * 6.0 + aPetal.z * 40.0, w2 = u * 15.0 + aPetal.z * 17.0;
-  float amp = uOpen.z * v * v * v * mix(0.25, 1.0, b);
+  float amp = (uOpen.z + 0.02 * gWilt) * v * v * v * mix(0.25, 1.0, b);
   float ruffle = amp * (sin(w1) + 0.45 * sin(w2 + v * 5.0)) + aPetal.y * 0.012 + 0.006 * u;
   float slope = amp * (6.0 * cos(w1) + 6.7 * cos(w2 + v * 5.0)) / max(0.05, r * wide);
   vec3 radial = vec3(cos(phi), 0.0, sin(phi)), round = vec3(-sin(phi), 0.0, cos(phi));
   n = normalize(-cos(a) * radial + vec3(0.0, sin(a), 0.0));
   p = radial * r + vec3(0.0, y, 0.0) + n * ruffle;
   n = normalize(n - round * slope * 0.6);
-  vP = vec2(u, v); vTint = aTint; vBloom = b; vLayer = aPetal.y;`;
+  p *= (1.0 - 0.2 * gWilt) * holds(onset(aPhase) + 0.14 + 0.3 * fract(aPetal.z * 7.3) + 0.05 * aPetal.y);
+  gSoft = v * v * b; vP = vec2(u, v); vTint = aTint; vBloom = b; vLayer = aPetal.y;`;
 const HEAD_ATTRS = 'attribute vec3 aPetal; attribute float aBloom, aTint; uniform vec4 uShape, uLayer; uniform vec3 uShut, uOpen; varying float vBloom, vLayer;\n';
 
 const KINDS = {
@@ -137,12 +143,14 @@ function centre(kind) {
 export class Heads {
   constructor(kind, list) {
     const k = KINDS[kind];
+    k.name = kind;
+    list.forEach((h, i) => { h.phase ??= -1 - i * 0.137; }); // below zero: it sits on the bone
     this.list = list;
     this.kind = k;
     const blank = list.map(() => new THREE.Matrix4());
     const shared = {
       aBloom: [1, list.map(() => 0)], aTint: [1, list.map((h) => h.hue)],
-      aPhase: [1, list.map((h) => h.phase ?? 0)], aFlex: [1, list.map((h) => h.flex?.[1] ?? 0.5)],
+      aPhase: [1, list.map((h) => h.phase)], aFlex: [1, list.map((h) => h.flex?.[1] ?? 0.5)],
     };
     const uniforms = { uShape: { value: k.shape }, uLayer: { value: k.layer ?? [0.22, 0, 0.12, 0] }, uShut: { value: k.shut }, uOpen: { value: k.open } };
     const petalMat = plantMaterial({ attrs: HEAD_ATTRS, deform: PETAL, color: k.colour, through: k.through, uniforms, roughness: 0.55 });
@@ -157,9 +165,10 @@ export class Heads {
   update(p) {
     const up = V(...this.kind.facing), pos = V(), dir = V();
     this.list.forEach((h, i) => {
-      let bloom, size, axis;
+      let bloom, size, axis, flex = 0.3;
       if (h.pts) {
         const g = growth(p, h.t0, h.t1);
+        flex = h.flex[0] + (h.flex[1] - h.flex[0]) * g; // as loose as the stem is where the head sits now
         bloom = smooth(h.t1 - 0.1, h.t1 + 0.22, p);
         size = h.size * this.kind.scale * smooth(0, 0.85, g);
         along(h.pts, g * 0.999, pos, dir);
@@ -171,15 +180,18 @@ export class Heads {
         bloom = smooth(h.t0 + 0.02, h.t0 + 0.24, p);
         size = h.size * smooth(h.t0, h.t0 + 0.16, p);
       }
+      h.now = { pos: pos.clone(), size, flex };
       const m = basis(axis, V(0.2, 0.1, 1), pos, Math.max(1e-5, size));
+      h.matrix = m;
       for (const mesh of this.meshes) {
         mesh.setMatrixAt(i, m);
         mesh.geometry.attributes.aBloom.setX(i, bloom);
+        mesh.geometry.attributes.aFlex.setX(i, flex);
       }
     });
     for (const mesh of this.meshes) {
       mesh.instanceMatrix.needsUpdate = true;
-      mesh.geometry.attributes.aBloom.needsUpdate = true;
+      mesh.geometry.attributes.aBloom.needsUpdate = mesh.geometry.attributes.aFlex.needsUpdate = true;
     }
   }
 }
@@ -213,8 +225,8 @@ export function buildBells(stems, random) {
       r += lip * (0.13 + 0.045 * cos(th * 5.0));
       float slope = mix(0.35, 0.05, v) + lip * 1.4;
       n = normalize(vec3(cos(th), -slope, sin(th)));
-      p = vec3(cos(th) * r, v * mix(0.7, 1.0, b) + lip * 0.10 * sin(th), sin(th) * r) * smoothstep(0.0, 0.7, b);
-      vP = vec2(th, v); vTint = aTint;`,
+      p = vec3(cos(th) * r, v * mix(0.7, 1.0, b) + lip * 0.10 * sin(th), sin(th) * r) * smoothstep(0.0, 0.7, b) * (1.0 - 0.3 * gWilt) * holds(onset(aPhase) + 0.15 + 0.45 * fract(aBirth * 57.0));
+      gSoft = v * v * b; vP = vec2(th, v); vTint = aTint;`,
     color: `
       vec3 pink = mix(vec3(0.50,0.085,0.33), vec3(0.62,0.22,0.46), vTint);
       diffuseColor.rgb = mix(vec3(0.60,0.50,0.42), pink, smoothstep(0.0, 0.4, vP.y)) * (0.86 + 0.14 * cos(vP.x * 5.0));
@@ -225,8 +237,10 @@ export function buildBells(stems, random) {
       }`,
     through: 0.95, roughness: 0.5,
   });
-  return instances(g, material, list.map((l) => l.matrix), {
+  const mesh = instances(g, material, list.map((l) => l.matrix), {
     aBirth: [1, list.map((l) => l.birth)], aOpen: [1, list.map((l) => l.open)], aTint: [1, list.map((l) => l.tint)],
     aPhase: [1, list.map((l) => l.phase)], aFlex: [1, list.map((l) => l.flex)],
   });
+  mesh.userData.list = list;
+  return mesh;
 }

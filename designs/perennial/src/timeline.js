@@ -20,7 +20,7 @@ export function pose(p) {
   const x = clamp01(p / 0.8), turn = smooth(0, 1, x ** 0.75); // the last quarter of the turn is the slowest
   const sway = Math.sin(Math.PI * x) ** 2; // leans a little on the way round, upright at both ends
   return {
-    y: mix(-1.78, 0.02, smooth(0, 0.42, p)) + 0.2 * smooth(0.8, 1, p),
+    y: mix(-2.3, 0.02, smooth(0, 0.42, p)) + 0.2 * smooth(0.8, 1, p),
     yaw: 2 * Math.PI * (1 - turn),
     pitch: 0.1 * sway,
     roll: -0.06 * sway,
