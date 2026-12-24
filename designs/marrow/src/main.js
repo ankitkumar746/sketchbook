@@ -6,7 +6,7 @@ import { BACKDROPS, DEFAULT_BACKDROP } from './backdrops.js';
 import { loadSkull } from './skull.js';
 import { buildPetals, buildMotes, buildTitle } from './air.js';
 import { U, sway, unflatten, V } from './plants/shared.js';
-import { buildStems } from './plants/stems.js';
+import { buildStems, breakUp } from './plants/stems.js';
 import { buildLeaves } from './plants/leaves.js';
 import { Heads, buildBells } from './plants/flowers.js';
 import { buildFerns, buildMoss } from './plants/ground.js';
@@ -18,6 +18,7 @@ import { tapStrength } from './sway.js';
 import { Cycle, BLOOM_REST } from './cycle.js';
 import { Shed } from './shed.js';
 import { plantAt, rayAt } from './touch.js';
+import { progress, load, frame, steady } from './loading.js';
 
 const TITLE = 'Marrow';
 const SECONDS = 10; // how long the whole thing takes to play, either way
@@ -83,19 +84,17 @@ function chooseSpin(started) {
 async function start() {
   let p = 0, risen = 0; // progress, and how many seconds the skull has been all the way up
   const turn = new Turn(), backdrop = chooseBackdrop(), spin = chooseSpin(() => { turn.level(); if (p === 1) risen = BLOOM_REST; }); // pressed by hand: no waiting
-  const stage = new Stage(canvas, tier);
-  const get = async (f, as) => {
-    const r = await fetch(BASE + f);
-    if (!r.ok) throw new Error(`${f}: ${r.status}`);
-    return r[as]();
-  };
+  progress(0.12); // the program itself has arrived
+  const stage = new Stage(canvas, tier), slow = tryOut('loading', 0);
+  for (let i = 0; i < slow * 10; i++) { progress(0.9 * i / slow / 10); await new Promise((r) => setTimeout(r, 100)); } // to look at the loading screen
   const [skull, garden, mossBytes, title] = await Promise.all([
-    loadSkull(BASE), get('garden.json', 'json'), get('moss.bin', 'arrayBuffer'), buildTitle(TITLE),
+    loadSkull(BASE, load(BASE, 'skull.glb')), load(BASE, 'garden.json').then((r) => r.json()), load(BASE, 'moss.bin').then((r) => r.arrayBuffer()), buildTitle(TITLE),
   ]);
 
   const random = rng(77);
   const stems = garden.stems.map((s) => ({ ...s, pts: unflatten(s.pts) }));
   const ivy = garden.ivy.map((s) => ({ ...s, kind: 'ivy', pts: unflatten(s.pts), phase: s.hang ? s.phase : -1 - s.phase, normals: s.normals && unflatten(s.normals), flex: s.hang ? [0.1, 0.9] : [0.3, 0.3] }));
+  breakUp([...stems, ...ivy], rng(53));
   const heads = [
     ...['poppy', 'peony', 'gold', 'anemone', 'blossom'].map((kind) => new Heads(kind, stems.filter((s) => s.kind === kind))),
     new Heads('daisy', garden.daisies.map((d) => ({ ...d, pos: V(...d.pos).addScaledVector(V(...d.n), 0.03), n: V(...d.n), flex: [0, 0.3] }))),
@@ -106,7 +105,7 @@ async function start() {
     buildFerns(garden.fronds), buildMoss(new Int16Array(mossBytes), tier.moss, random));
   const petals = buildPetals(tier.petals, random), motes = buildMotes(tier.motes, random);
   for (const h of heads) h.update(1); // Shed needs to know where the open flowers are
-  const shed = new Shed(heads, leaves, bells, rng(31)), cycle = new Cycle();
+  const shed = new Shed({ heads, leaves, bells, stems: [...stems, ...ivy], fronds: garden.fronds }, rng(31)), cycle = new Cycle();
   stage.scene.add(figure, title, petals, motes);
 
   const pointer = { x: 0, y: 0 }, byHand = new THREE.Quaternion();
@@ -114,15 +113,15 @@ async function start() {
   sway.wobble = tryOut('wobble', 1);
   const play = new Play(tryOut('seconds', SECONDS));
   const turning = TURNING * tryOut('turning', 1), living = tryOut('life', 1);
-  let time = 0, last = 0, drawnGrow = -1, drawnInk = '';
+  let time = 0, last = 0, drawnHeads = '', drawnInk = '';
 
-  /** How much of the garden is there: what the scroll has grown, less what the life-and-death turning has taken. */
-  const grown = () => Math.min(p, cycle.grow);
+  /** How much of the garden is there: what the scroll has grown, less what the life-and-death turning has taken. `standing` is for what falls instead of receding. */
+  const grown = () => Math.min(p, cycle.grow), standing = () => Math.min(p, cycle.stand);
   /** Draws one frame for progress p. Only a turn made by hand is remembered, and only until it plays back. */
   function draw(dt = 0) {
-    const g = grown(), at = pose(p), m = mood(p) * (1 - 0.4 * cycle.gloom), hand = handed(p), free = 1 - hand;
-    U.uGrow.value = g; U.uDecay.value = cycle.decay; U.uMoss.value = Math.min(p, cycle.moss); U.uBare.value = cycle.bare; U.uTime.value = time;
-    if (g !== drawnGrow) { for (const h of heads) h.update(g); drawnGrow = g; }
+    const g = grown(), up = standing(), at = pose(p), m = mood(p) * (1 - 0.4 * cycle.gloom), hand = handed(p), free = 1 - hand;
+    U.uGrow.value = g; U.uDecay.value = cycle.decay; U.uStand.value = up; U.uStub.value = Math.min(p, cycle.stub); U.uBare.value = cycle.bare; U.uTime.value = time;
+    if (drawnHeads !== (drawnHeads = `${g} ${up}`)) for (const h of heads) h.update(h.list[0].pts ? up : g);
     // tall screens show more below the skull, so it has to start lower
     figure.position.y = (at.y < 0 ? at.y * stage.fit : at.y) + 0.022 * Math.sin(time * 0.55);
     figure.rotation.set(at.pitch, at.yaw + 0.03 * free * Math.sin(time * 0.23), at.roll);
@@ -130,7 +129,7 @@ async function start() {
     else figure.quaternion.premultiply(byHand.identity().slerp(turn.q, hand));
     U.uDown.value.set(0, -1, 0).applyQuaternion(byHand.copy(figure.quaternion).invert());
     figure.updateMatrixWorld();
-    shed.tick(cycle.decay, figure, U.uDown.value, turn.spin.x, dt);
+    shed.tick(cycle.decay, cycle.fall, figure, U.uDown.value, turn.spin.x, dt);
     sway.tick(figure.quaternion, dt); // before drawing, so plants answer in the same frame
     root.classList.toggle('turnable', hand === 1);
     root.classList.toggle('turning', turn.held);
@@ -197,7 +196,7 @@ async function start() {
     turn.auto = spin.kind && risen >= BLOOM_REST ? turning : 0;
     turn.tick(dt);
     cycle.tick(spin.kind === 'decay', dt * living, p, up, shed.loose.length);
-    if (ms > 0 && !restarted) adapt(ms); // before drawing, because resizing clears the canvas
+    if (ms > 0 && !restarted && root.classList.contains('ready')) adapt(ms); // before drawing, because resizing clears the canvas
     draw(dt);
   }
   function once() { p = 1; time = 12; stage.setBackdrop(backdrop.current, 1); draw(); }
@@ -217,12 +216,12 @@ async function start() {
   const perPixel = () => 0.536 * pose(p).distance * stage.fit / innerHeight; // scene units, and radians at the skull's surface
   const onSkull = (e) => Math.hypot(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2) * perPixel() < 1.15;
   let finger = null, from = null, down = null;
-  listen((way) => { if (!still.matches) play.way = way; }, (e) => handed(p) === 1 && e.target === canvas && onSkull(e));
+  listen((way) => { if (!still.matches && root.classList.contains('ready')) play.way = way; }, (e) => handed(p) === 1 && e.target === canvas && onSkull(e));
   canvas.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary || e.button !== 0) return;
     down = e;
     if (!still.matches) {
-      const hit = plantAt(e.clientX, e.clientY, stage.camera, figure, skull, { heads, stems: [...stems, ...ivy], fronds: garden.fronds }, grown());
+      const hit = plantAt(e.clientX, e.clientY, stage.camera, figure, skull, { heads, stems: [...stems, ...ivy], fronds: garden.fronds }, grown(), standing());
       if (hit) { hit.push.multiplyScalar(TOUCH * tryOut('touch', 1)); sway.touch(hit); }
     }
     if (handed(p) < 1 || (e.pointerType === 'touch' && !onSkull(e))) return;
@@ -266,10 +265,12 @@ async function start() {
     // Lets the checks in tools/ draw exact moments without real scrolling.
     window.__bloom = { stage, show(at, t = 12) { p = play.p = at; play.way = play.speed = 0; sway.reset(); petals.userData.reset(); cycle.reset(); shed.reset(); time = t; stage.setBackdrop(backdrop.current, 1); draw(); }, get state() { return { p, way: play.way, dpr, level: pace.level, settled: pace.settled, facing: new THREE.Vector3(0, 0, 1).applyQuaternion(figure.quaternion).toArray() }; }, turn, adapt, draw, sway, petals, heads, figure, cycle, shed };
   }
-  // Draw the busiest moment once while hidden, so shaders are compiled before anyone scrolls.
-  const here = p;
-  size(); p = 1; draw(); p = here;
+  // Behind the loading screen: draw moments from the whole way up once, so nothing has to be prepared while it plays.
+  size();
+  for (const [i, at] of [1, 0.6, 0.3, 0].entries()) { p = at; draw(); progress(0.84 + 0.04 * i); await frame(); }
   mode();
+  await steady(stage.renderer.getContext());
+  progress(1);
   root.classList.add('ready');
 }
 

@@ -45,7 +45,7 @@ const ATTRS = 'attribute vec2 aBirth; attribute float aTint, aPiece;';
 // Leaves come out folded and rolled, then open and tip away from the stem.
 const UNFOLD = `
   piece(aPiece);
-  float x = clamp((uGrow - aBirth.x) / aBirth.y, 0.0, 1.0);
+  float x = clamp((grown() - aBirth.x) / aBirth.y, 0.0, 1.0);
   float g = x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
   float f = (1.0 - g) * 1.35 + gWilt * 1.0; // curls up as it dries
   float px = p.x;
@@ -80,7 +80,7 @@ export function buildLeaves(stems, random) {
   const long = [], ivy = [];
   const add = (list, s, t, dir, face, size, tint = random()) => {
     const { pos } = along(s.pts, t);
-    list.push({ matrix: basis(dir, face, pos, size), birth: reaches(s, t) - 0.02, dur: random.range(0.15, 0.2), tint, phase: s.phase, flex: s.flex[0] + (s.flex[1] - s.flex[0]) * t });
+    list.push({ matrix: basis(dir, face, pos, size), birth: reaches(s, t) - 0.02, dur: random.range(0.15, 0.2), tint, stem: s, t, phase: s.phase, flex: s.flex[0] + (s.flex[1] - s.flex[0]) * t });
   };
   const PLAN = { sprig: [0.24, 1, 13, 0.21], poppy: [0.16, 0.6, 5, 0.23], blossom: [0.2, 0.86, 7, 0.17], peony: [0.2, 0.82, 7, 0.27], gold: [0.18, 0.7, 5, 0.18], anemone: [0.2, 0.85, 5, 0.2], foxglove: [0.1, 0.42, 9, 0.36] };
   for (const s of stems) {

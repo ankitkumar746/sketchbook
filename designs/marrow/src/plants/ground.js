@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { plantMaterial, instances, basis, V, U, CRUMBLE, ORDER_SPAN } from './shared.js';
+import { plantMaterial, instances, basis, claim, V, U, CRUMBLE, ORDER_SPAN } from './shared.js';
 import { curlTable } from '../curl.js';
 import { noise3 } from '../rng.js';
 
@@ -40,9 +40,10 @@ export function buildFerns(fronds) {
   table.minFilter = table.magFilter = THREE.LinearFilter;
   table.needsUpdate = true;
   const material = plantMaterial({
-    attrs: 'attribute float aS, aTint; attribute vec2 aBirth; uniform sampler2D uCurl;',
+    attrs: 'attribute float aS, aTint, aPiece; attribute vec2 aBirth; uniform sampler2D uCurl;',
     deform: `
-      float x = clamp((uGrow - aBirth.x) / (aBirth.y - aBirth.x), 0.0, 1.0);
+      piece(aPiece);
+      float x = clamp((uStand - aBirth.x) / (aBirth.y - aBirth.x), 0.0, 1.0);
       float u = x * x * (3.0 - 2.0 * x);
       vec4 c = texture2D(uCurl, vec2((aS * ${nS - 1}.0 + 0.5) / ${nS}.0, (u * ${nU - 1}.0 + 0.5) / ${nU}.0));
       float ch = cos(c.z), sh = sin(c.z);
@@ -52,7 +53,7 @@ export function buildFerns(fronds) {
       float across = abs(p.x) * 4.0;
       vec3 q = vec3(px, c.x, c.y) + T * p.y * spread - N * p.z * mix(-1.5, 1.0, spread);
       q.x *= 1.0 - 0.45 * gWilt; // leaflets fold in as it dries
-      p = q * smoothstep(0.0, 0.25, x) * mix(0.55, 1.0, u);
+      p = q * smoothstep(0.0, 0.25, x) * mix(0.55, 1.0, u) * gKeep;
       n = normalize(-N + vec3(sign(px) * across * 0.5, 0.0, 0.0));
       gFlex = aFlex * aS; gLimp = 1.0;
       vP = vec2(across, aS); vTint = aTint;`,
@@ -62,8 +63,11 @@ export function buildFerns(fronds) {
     through: 0.9, uniforms: { uCurl: { value: table } }, roughness: 0.6,
   });
   const at = (a) => V(...a);
+  for (const f of fronds) { // dead, each snaps off where it comes out
+    f.pieces = [{ index: claim(1), from: 0, phase: f.phase, hinge: at(f.pos), hingeFlex: 0, middle: at(f.pos).addScaledVector(at(f.dir), f.len * 0.5), flex: f.len * 0.5 }];
+  }
   return instances(frondGeometry(), material, fronds.map((f) => basis(at(f.dir), at(f.bend), at(f.pos), f.len)), {
-    aBirth: [2, fronds.flatMap((f) => [f.t0, f.t1])], aTint: [1, fronds.map((f) => f.hue)],
+    aPiece: [1, fronds.map((f) => f.pieces[0].index)], aBirth: [2, fronds.flatMap((f) => [f.t0, f.t1])], aTint: [1, fronds.map((f) => f.hue)],
     aPhase: [1, fronds.map((f) => f.phase)], aFlex: [1, fronds.map((f) => f.len)],
   });
 }
@@ -99,7 +103,7 @@ export function buildMoss(bin, share, random) {
   const material = plantMaterial({
     attrs: `attribute float aBirth, aTint;${CRUMBLE}`,
     deform: `
-      float g = smoothstep(aBirth, aBirth + 0.18, uMoss) * (1.0 - crumbled(clamp(orderOf(aBirth) + 0.2 * (fract(aTint * 91.0) - 0.5), 0.0, 1.0)));
+      float g = smoothstep(aBirth, aBirth + 0.18, uStand) * (1.0 - crumbled(clamp(orderOf(aBirth) + 0.2 * (fract(aTint * 91.0) - 0.5), 0.0, 1.0)));
       float spot = 0.55 * fract(aTint * 5.3); // moss dies in patches
       gWilt = smoothstep(spot, spot + 0.4, uDecay);
       p *= g * (1.0 - 0.4 * gWilt);

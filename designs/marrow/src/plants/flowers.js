@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { plantMaterial, instances, basis, along, reaches, claim, V } from './shared.js';
 import { growth, smooth } from '../timeline.js';
 import { rng } from '../rng.js';
+import { pieceAt } from './stems.js';
 
 /** Flat grid of petals. The shader bends each into shape, so it can open. */
 function petals(layers, cols, rows) {
@@ -160,9 +161,9 @@ export class Heads {
     const patch = petalMat.onBeforeCompile;
     petalMat.onBeforeCompile = (s) => { patch(s); s.fragmentShader = s.fragmentShader.replace('varying float vTint;', 'varying float vTint; varying float vBloom, vLayer;'); };
     const centreMat = plantMaterial({
-      attrs: 'attribute float aBloom, aTint;', deform: 'p *= mix(0.45, 1.0, aBloom) * step(0.02, aBloom);', through: 0, vertexColors: true, roughness: 0.75,
+      attrs: 'attribute float aBloom, aTint, aPiece;', deform: 'if (aPiece >= 0.0) piece(aPiece); p *= mix(0.45, 1.0, aBloom) * step(0.02, aBloom) * gKeep;', through: 0, vertexColors: true, roughness: 0.75,
     });
-    this.meshes = [instances(k.petals, petalMat, blank, { ...shared, aPiece: [1, list.map((_, i) => this.first + i * each)] }), instances(centre(kind), centreMat, blank, shared)];
+    this.meshes = [instances(k.petals, petalMat, blank, { ...shared, aPiece: [1, list.map((_, i) => this.first + i * each)] }), instances(centre(kind), centreMat, blank, { ...shared, aPiece: [1, list.map((h) => (h.pts ? pieceAt(h, 1)?.index : undefined) ?? -1)] })];
   }
 
   update(p) {
@@ -214,14 +215,14 @@ export function buildBells(stems, random) {
       const size = (0.185 - 0.135 * Math.pow(f, 1.3)) * random.range(0.9, 1.1);
       const hang = out.clone().add(V(0, -0.75 + 0.95 * f, 0));
       const from = pos.clone().addScaledVector(out, 0.012);
-      list.push({ matrix: basis(hang, dir, from, size), birth: Math.min(0.86, reaches(s, t) - 0.03), open: 1 - smooth(0.62, 0.95, f), tint: s.hue, phase: s.phase, flex: s.flex[1] * t });
+      list.push({ matrix: basis(hang, dir, from, size), birth: Math.min(0.86, reaches(s, t) - 0.03), open: 1 - smooth(0.62, 0.95, f), tint: s.hue, stem: s, t, phase: s.phase, flex: s.flex[1] * t });
     }
   }
   const material = plantMaterial({
     attrs: 'attribute float aBirth, aOpen, aTint, aPiece;',
     deform: `
       piece(aPiece);
-      float b = smoothstep(aBirth, aBirth + 0.18, uGrow);
+      float b = smoothstep(aBirth, aBirth + 0.18, grown());
       float v = p.y, th = p.x * 6.28318;
       float lip = smoothstep(0.8, 1.0, v) * aOpen * b;
       float r = 0.09 + 0.20 * smoothstep(0.0, 0.45, v) + 0.05 * v;

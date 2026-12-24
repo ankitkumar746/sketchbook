@@ -135,6 +135,22 @@ const checks = {
     report('and it stays off after a reload', (await page.locator('.spin input:checked').count()) === 0);
     report('no errors when it starts by itself', page.errors.length === 0, page.errors.join(' | ').slice(0, 300));
   },
+  async loading() {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    let let_go; const held = new Promise((go) => { let_go = go; });
+    await page.route('**/skull.glb', async (route) => { await held; await route.continue(); });
+    await page.goto(`${url}/?spin=off`); await page.waitForTimeout(1500);
+    const seen = () => page.evaluate(() => { const see = (q) => { const s = getComputedStyle(document.querySelector(q)); return s.visibility === 'visible' && s.opacity > 0; }; return { loading: see('.loading'), scroll: see('.hint'), canvas: see('canvas'), done: Number(document.querySelector('.loading').getAttribute('aria-valuenow')) }; });
+    const before = await seen();
+    report('while it loads, only the loading screen shows', before.loading && !before.scroll && !before.canvas && before.done > 5 && before.done < 90, JSON.stringify(before));
+    await page.mouse.move(640, 400); await page.mouse.wheel(0, 200); await page.waitForTimeout(300);
+    let_go(); await page.waitForFunction(() => document.documentElement.classList.contains('ready'), null, { timeout: 15000 }); await page.waitForTimeout(1600);
+    const after = await seen();
+    report('then everything shows at once, still at the start', !after.loading && after.scroll && after.canvas && after.done === 100 && (await page.evaluate(() => window.__bloom.state.p)) === 0, JSON.stringify(after));
+    const broken = await browser.newPage(); await broken.route('**/garden.json', (route) => route.abort());
+    await broken.goto(url); await broken.waitForTimeout(3000);
+    report('if a file cannot be loaded, the picture shows instead', (await broken.locator('.poster').isVisible()) && !(await broken.locator('.loading').isVisible()));
+  },
   async cycle() {
     const page = await open({}, '/?seconds=2&life=6&spin=decay');
     const now = () => page.evaluate(() => { const { cycle: c, shed, state } = window.__bloom; return { stage: c.stage, grow: c.grow, decay: c.decay, loose: shed.loose.length, p: state.p }; });
@@ -149,6 +165,9 @@ const checks = {
     const off = await now(); await page.waitForTimeout(1500); const later = await now();
     report('switched off, it stays as it is', off.grow === later.grow && off.decay === later.decay && later.decay > 0.5, JSON.stringify(later));
     await press('decay');
+    await until(() => window.__bloom.cycle.bare > 0.3);
+    const breaking = await page.evaluate(() => ({ stems: window.__bloom.shed.loose.filter((l) => l.riders).length, uses: window.__bloom.cycle.stand }));
+    report('then stems snap and fall instead of receding', breaking.stems > 5 && breaking.uses === 1, JSON.stringify(breaking));
     await until(() => window.__bloom.cycle.stage === 'bare'); await until(() => window.__bloom.cycle.stage === 'bloom');
     report('it goes bare and grows back', (await now()).decay === 0);
     await until(() => window.__bloom.cycle.decay > 0.3);
@@ -167,24 +186,41 @@ const checks = {
     report('pressing a turning button stands it upright', (await lean()) > 0.999);
     report('no errors in the life and death cycle', page.errors.length === 0, page.errors.join(' | ').slice(0, 300));
   },
+  async midFall() {
+    const page = await open({}, '/?seconds=2');
+    const until = (f) => page.waitForFunction(f, null, { timeout: 20000 });
+    const scroll = (way) => page.mouse.wheel(0, 100 * way);
+    const missing = () => page.evaluate(() => { const { shed } = window.__bloom; return shed.items.filter((l) => l.state || shed.data[l.index * 16] < 0.999).length; });
+    const breakIt = async () => { await page.evaluate(() => { const c = window.__bloom.cycle; c.decay = 0.75; c.stage = 'dying'; }); await until(() => window.__bloom.cycle.fall > 0.65); };
+    await page.mouse.move(640, 400); await scroll(1); await until(() => window.__bloom.state.p === 1);
+    await breakIt(); const broken = await missing();
+    await scroll(-1); await until(() => window.__bloom.state.p < 0.7); await scroll(1); await until(() => window.__bloom.cycle.stage === 'bloom');
+    const half = await missing();
+    report('scrolled away while stems fall, then back: nothing is missing', broken > 100 && half === 0, `${broken} pieces off, then ${half}`);
+    await breakIt(); await scroll(-1); await until(() => window.__bloom.state.p === 0); await scroll(1); await until(() => window.__bloom.state.p === 1);
+    report('the same after going all the way down', (await missing()) === 0 && page.errors.length === 0, `${await missing()} missing`);
+  },
   async letGo() {
     const page = await open();
     // The same moment twice: with the falling petals still attached, and with all of them just let go.
-    const r = await page.evaluate(() => {
+    for (const late of [false, true]) {
+    const r = await page.evaluate((late) => {
       const { show, draw, cycle, shed, stage } = window.__bloom, canvas = document.querySelector('canvas');
       show(1);
       const shot = () => { draw(0); draw(0); /* shadows are redrawn every other frame; then once more without the film grain */ const c = new OffscreenCanvas(720, 450), x = c.getContext('2d'); stage.renderer.setRenderTarget(null); stage.renderer.clear(); stage.renderer.render(stage.scene, stage.camera); x.drawImage(canvas, 0, 0, 720, 450); return x.getImageData(0, 0, 720, 450).data; };
       const apart = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 12) n++; return n; };
-      cycle.decay = 0.62;
-      for (const l of shed.items) l.when += l.falls ? 1 : 0;
+      cycle.decay = late ? 1 : 0.62; cycle.fall = late ? 0.6 : 0;
+      const falling = shed.items.filter((l) => l.falls && !!l.late === late);
+      for (const l of falling) l.when += 1;
       const attached = shot(), again = shot();
-      for (const l of shed.items) l.when -= l.falls ? 1 : 0;
-      shed.last = 0;
+      for (const l of falling) l.when -= 1;
+      shed.decay = shed.fall = 0;
       const loose = shot(), n = shed.loose.length;
       for (let i = 0; i < 40; i++) draw(1 / 60);
-      return { n, pieces: shed.items.length, fall: shed.items.filter((l) => l.falls).length, same: apart(attached, again), loose: apart(attached, loose), later: apart(attached, shot()) };
-    });
-    report('petals look exactly the same the moment they let go', r.n > 20 && r.same === 0 && r.loose <= 20 && r.later > 1000, JSON.stringify(r));
+      return { n, pieces: shed.items.length, fall: falling.length, same: apart(attached, again), loose: apart(attached, loose), later: apart(attached, shot()) };
+    }, late);
+    report(`${late ? 'stems, ferns and leaves' : 'petals'} look exactly the same the moment they let go`, r.n > 20 && r.same === 0 && r.loose <= 20 && r.later > 1000, JSON.stringify(r));
+    }
   },
   async turnTouch() {
     const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, '/?seconds=2&spin=off');

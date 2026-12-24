@@ -11,8 +11,8 @@ export function rayAt(x, y, camera) {
   return caster.ray;
 }
 
-/** `p` is how much has grown. Finds the plant under the pointer: { at, tip, phase, flex, push } in the skull's space, or null. */
-export function plantAt(x, y, camera, figure, skull, { heads, stems, fronds }, p) {
+/** `p` is how much of the vines on the bone has grown, `stand` of everything else. Finds the plant under the pointer: { at, tip, phase, flex, push } in the skull's space, or null. */
+export function plantAt(x, y, camera, figure, skull, { heads, stems, fronds }, p, stand) {
   figure.updateMatrixWorld();
   const world = rayAt(x, y, camera);
   const wall = caster.intersectObject(skull, false)[0]?.distance ?? Infinity; // plants behind the bone can't be touched
@@ -24,13 +24,14 @@ export function plantAt(x, y, camera, figure, skull, { heads, stems, fronds }, p
     const miss = ray.distanceToPoint(at) / radius;
     if (miss < 1 && (!best || miss + rank < best.score)) best = { score: miss + rank, at: at.clone(), radius, phase, flex };
   };
-  for (const group of heads) for (const h of group.list) if (h.now?.size > 0.05) offer(h.now.pos, Math.max(0.08, h.now.size * group.kind.shape[0]), 0, h.phase ?? -1, h.now.flex);
+  const left = (s) => s.pieces?.find((q) => q.state)?.from ?? 1; // what has not snapped off yet
+  for (const group of heads) for (const h of group.list) if (h.now?.size > 0.05 && left(h) === 1) offer(h.now.pos, Math.max(0.08, h.now.size * group.kind.shape[0]), 0, h.phase ?? -1, h.now.flex);
   for (const s of stems) {
-    const g = growth(p, s.t0, s.t1);
+    const g = Math.min(left(s), growth(s.pieces ? stand : p, s.t0, s.t1));
     for (let i = 1; i <= 8 && g > 0.05; i++) offer(along(s.pts, g * 0.999 * i / 8).pos, 0.12, 1, s.phase, s.flex[0] + (s.flex[1] - s.flex[0]) * g * i / 8);
   }
   for (const f of fronds) {
-    if (p < f.t1 - 0.1) continue;
+    if (stand < f.t1 - 0.1 || left(f) < 1) continue;
     for (const s of [0.4, 0.65, 0.9]) offer(new Vector3(...f.pos).addScaledVector(near.set(...f.dir), f.len * s * 0.9).addScaledVector(near.set(...f.bend), f.len * s * s * s * 0.4), 0.13, 1, f.phase, f.len * s);
   }
   if (!best) return null;

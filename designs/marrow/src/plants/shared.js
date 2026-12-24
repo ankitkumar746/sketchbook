@@ -9,7 +9,8 @@ export const U = {
   uLag: { value: sway.lag }, uPoke: { value: sway.poke }, uPokeAt: { value: sway.pokeAt }, uPokeFlex: { value: sway.pokeFlex }, uPokeTip: { value: sway.pokeTip },
   uGrow: { value: 0 },
   uDecay: { value: 0 }, // 0 alive, 1 dead; see cycle.js
-  uMoss: { value: 0 }, uBare: { value: 0 }, // how far the moss has grown, and how much dead moss has crumbled away
+  uStub: { value: 0 }, // growth of the stubs left in the holes
+  uStand: { value: 0 }, uBare: { value: 0 }, // growth of what crumbles or falls instead of receding, and how much of that has gone; see cycle.js
   uOrder: { value: new Float32Array(17) }, // what share of the moss grows before each moment; filled in by ground.js
   uDown: { value: new THREE.Vector3(0, -1, 0) }, // gravity in the skull's own space
   uTime: { value: 0 },
@@ -17,7 +18,7 @@ export const U = {
   uTrans: { value: 1 }, // light coming through petals and leaves
 };
 
-// Petals and leaves that can drop each have a number, and 4 texels in uPieces: (size left, loose, wilt when it let go), then a matrix.
+// Everything that can drop has a number (petals, leaves, ferns, lengths of stem), and 4 texels in uPieces: (size left, loose, wilt when it let go), then a matrix.
 export const PER_ROW = 64;
 let claimed = 0;
 export const claim = (n) => (claimed += n) - n;
@@ -25,7 +26,7 @@ export const claim = (n) => (claimed += n) - n;
 // Moss that grew last crumbles first. `order` spreads that evenly over the area, so it goes at a steady pace.
 export const ORDER_SPAN = 0.8;
 export const CRUMBLE = /* glsl */ `
-uniform float uMoss, uBare, uOrder[17];
+uniform float uBare, uOrder[17];
 float orderOf(float birth){ float x = clamp(birth / ${ORDER_SPAN}, 0.0, 0.999) * 16.0; int i = int(x); return 1.0 - mix(uOrder[i], uOrder[i + 1], fract(x)); }
 float crumbled(float order){ return smoothstep(order * 0.74, order * 0.74 + 0.26, uBare); }
 `;
@@ -37,7 +38,7 @@ float wiltOf(float phase){ float a = onset(phase); return smoothstep(a, a + 0.4,
 `;
 const HEAD = /* glsl */ `
 #include <common>
-uniform float uGrow, uTime, uDecay; uniform vec3 uDown, uLag[4], uPoke[4], uPokeTip[4]; uniform vec4 uPokeAt[4]; uniform float uPokeFlex[4];
+uniform float uGrow, uStand, uTime, uDecay; uniform vec3 uDown, uLag[4], uPoke[4], uPokeTip[4]; uniform vec4 uPokeAt[4]; uniform float uPokeFlex[4];
 attribute float aPhase, aFlex;
 varying vec2 vP; varying float vTint; varying float vShade; varying float vWilt;
 ${WILT}
@@ -46,6 +47,7 @@ float gFlex;
 float gSoft = 0.0; // 0 where a petal is attached, 1 at its edge
 uniform highp sampler2D uPieces;
 float gKeep = 1.0, gLoose = 0.0; mat4 gMove;
+float grown(){ return aPhase < 0.0 ? uGrow : uStand; } // what clings to the bone recedes, the rest stands until it falls
 void piece(float number){
   int i = int(number + 0.5); ivec2 at = ivec2(i % ${PER_ROW} * 4, i / ${PER_ROW});
   vec4 s = texelFetch(uPieces, at, 0);
@@ -140,6 +142,8 @@ export function plantMaterial({ attrs = '', deform, color = '', through = 0.5, s
         .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
           #ifdef USE_INSTANCING
             if (gLoose > 0.5) transformedNormal = mat3(viewMatrix) * mat3(gMove) * mat3(instanceMatrix) * objectNormal;
+          #else
+            if (gLoose > 0.5) transformedNormal = mat3(viewMatrix) * mat3(gMove) * objectNormal;
           #endif`)
         .replace('#include <begin_vertex>', 'vec3 transformed = dP;')
         .replace('#include <worldpos_vertex>', WORLD);

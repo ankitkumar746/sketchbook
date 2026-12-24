@@ -1,4 +1,4 @@
-:root { --ink: #dfe8ec; --start: 1; --end: 0; background: #2b3b4b; color: var(--ink); font-family: 'Grenze Gotisch Variable', serif; }
+:root { --ink: #dfe8ec; --start: 1; --end: 0; color: var(--ink); font-family: 'Grenze Gotisch Variable', serif; }
 * { box-sizing: border-box; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 body { margin: 0; }

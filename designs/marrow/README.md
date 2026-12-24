@@ -19,7 +19,8 @@ npm test
 - **Options:** top right, hidden until the pointer goes there (on a phone, tap that corner). Three seconds after the skull is up it starts turning by itself, in the way set by `SPIN` in `src/main.js`; the speed is `TURNING`. Visitors can change it, and each choice has its own link. Pressing a button stands the skull upright again:
   - `?spin=1` Keep turning
   - `?spin=off` Stay still
-  - `?spin=decay` Life and death, the default: the plants wither, brown and drop petals until the bone is bare, then grow back. Its timing is at the top of `src/cycle.js`, how many petals fall is `FALL` in `src/shed.js`. While developing, `?life=5` runs it five times as fast
+  - `?spin=decay` Life and death, the default: the plants wither, brown and drop their petals. Then stems, ferns and hanging vines snap and fall with their leaves (`src/shed.js`; where they snap: `breakUp` in `src/plants/stems.js`), while moss crumbles and the vines on the bone recede. Then it grows back. Its timing is at the top of `src/cycle.js`, how many petals and leaves fall by themselves is `FALL` in `src/shed.js`. While developing, `?life=5` runs it five times as fast
+- **Loading screen:** in `index.html`, so it shows first; `src/loading.js` moves it. Nothing else shows until everything has arrived and been drawn once. While developing, `?loading=6` holds it for 6 seconds
 - **Words:** `TITLE` in `src/main.js`, the rest in `index.html`.
 
 `node tools/check.mjs` runs the browser checks and `node tools/shots.mjs out.png` draws a contact sheet (both need `npm run dev` running and `npx playwright install chromium`; their GPU flags are set for macOS).

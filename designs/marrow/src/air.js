@@ -110,7 +110,8 @@ export function buildMotes(count, random) {
 /** The title hangs behind the skull, so the skull rises in front of it. */
 export async function buildTitle(text) {
   // a blocked font should cost the lettering, not the whole scene
-  await document.fonts.load('300 200px "Grenze Gotisch Variable"', text).catch(() => {});
+  const font = document.fonts.load('300 200px "Grenze Gotisch Variable"', text).catch(() => {});
+  await Promise.race([font, new Promise((late) => setTimeout(late, 8000))]);
   const c = document.createElement('canvas');
   c.width = 2048; c.height = 640;
   const x = c.getContext('2d');

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pose, mood, growth, reachedAt, petalFall, handed } from '../src/timeline.js';
@@ -9,6 +10,9 @@ import { Cycle, BLOOM_REST, BARE_REST } from '../src/cycle.js';
 import { Vector3, Quaternion, Ray } from 'three';
 import { curlTable } from '../src/curl.js';
 import { rng, noise3 } from '../src/rng.js';
+import { breakUp, pieceAt } from '../src/plants/stems.js';
+import { schedule } from '../src/shed.js';
+import { unflatten } from '../src/plants/shared.js';
 
 test('skull starts low, faces exactly front at both ends and turns right round between', () => {
   for (const p of [0, 1]) {
@@ -134,29 +138,62 @@ test('life and death goes round and round, without jumps, and rests in between',
   for (let round = 0; round < 2; round++) {
     assert.ok(until(c, 'dying') >= Math.max(3, BLOOM_REST) - DT, 'rests in bloom');
     assert.deepEqual([c.grow, c.decay], [1, 0]);
-    until(c, 'shrinking');
-    assert.deepEqual([c.grow, c.decay], [1, 1]);
-    until(c, 'bare');
+    const dying = until(c, 'bare');
     assert.deepEqual([c.grow, c.decay], [0, 0]);
     assert.ok(until(c, 'growing') >= Math.max(3, BARE_REST) - DT, 'rests as bare bone');
-    for (let was = c.grow; c.stage === 'growing'; was = c.grow) { c.tick(true, DT); assert.ok(c.grow - was < 0.002 && c.decay === 0); }
+    let growing = 0;
+    for (let was = c.grow; c.stage === 'growing'; was = c.grow, growing += DT) { c.tick(true, DT); assert.ok(c.grow - was < 0.002 && c.decay === 0); }
+    assert.ok(Math.abs(dying - growing) < 0.1, `dying takes ${dying} s, growing ${growing} s`);
   }
 });
 test('dead moss crumbles at a steady pace and never jumps', () => {
-  const c = new Cycle(); until(c, 'shrinking');
+  const c = new Cycle(); until(c, 'dying');
   let was = 0;
-  while (c.stage === 'shrinking') { c.tick(true, DT); if (c.stage === 'bare') break; assert.ok(c.bare >= was && c.bare - was < 0.002 && c.moss === 1); was = c.bare; }
-  assert.ok(was > 0.99 && c.moss === 0 && c.bare === 0);
+  while (c.stage === 'dying') { c.tick(true, DT); if (c.stage === 'bare') break; assert.ok(c.bare >= was && c.bare - was < 0.002 && c.stand === 1); was = c.bare; }
+  assert.ok(was > 0.99 && c.stand === 0 && c.bare === 0);
 });
-test('nothing shrinks while petals are still in the air', () => {
-  const c = new Cycle();
-  until(c, 'dying');
-  for (let i = 0; i < 6000; i++) c.tick(true, DT, 1, true, 3);
-  assert.deepEqual([c.stage, c.grow, c.decay], ['dying', 1, 1]);
+test('stems start to fall with the last petals, and all have snapped before their stubs recede', () => {
+  const c = new Cycle(); until(c, 'dying');
+  while (!c.fall) c.tick(true, DT, 1, true, 9);
+  assert.ok(c.decay > 0.6 && c.decay < 0.8, 'no pause after the petals');
+  let was = c.fall;
+  while (c.fall < 1) { c.tick(true, DT, 1, true, 9); assert.ok(c.fall - was < 0.002); was = c.fall; }
+  assert.ok(c.stub === 1 || c.stub > 0.85, `stubs at ${c.stub}`);
+});
+test('falling starts slowly, speeds up evenly, and never comes in bursts', () => {
+  const plants = Array.from({ length: 80 }, (_, i) => Array.from({ length: 1 + (i % 3) }, () => ({})));
+  schedule(plants, rng(61));
+  const part = [0, 0, 0, 0, 0];
+  for (const pieces of plants) pieces.forEach((q, i) => { part[Math.min(4, Math.floor(q.when * 5))]++; if (i) assert.ok(q.when < pieces[i - 1].when, 'tip first'); });
+  assert.ok(part[0] > 3 && part.every((n, i) => !i || n > part[i - 1]), part.join());
+  assert.ok(Math.max(...part) < 0.36 * plants.flat().length, part.join());
+});
+test('the bone is not bare until the last stem has landed', () => {
+  const c = new Cycle(); until(c, 'dying');
+  for (let i = 0; i < 3000; i++) c.tick(true, DT, 1, true, 1);
+  assert.deepEqual([c.stage, c.grow, c.stand], ['dying', 0, 1]);
+  c.tick(true, DT);
+  assert.equal(c.stage, 'bare');
+});
+test('every stem and hanging vine has places to snap; vines on the bone never do', () => {
+  const garden = JSON.parse(readFileSync(new URL('../public/garden.json', import.meta.url)));
+  const stems = [...garden.stems, ...garden.ivy.map((s) => ({ ...s, kind: 'ivy', phase: s.hang ? s.phase : -1 - s.phase, flex: s.hang ? [0.1, 0.9] : [0.3, 0.3] }))].map((s) => ({ ...s, pts: unflatten(s.pts) }));
+  breakUp(stems, rng(53));
+  for (const s of stems) {
+    if (s.phase < 0) { assert.equal(s.pieces, undefined); continue; }
+    assert.ok(s.pieces.length > 0 && pieceAt(s, 1), 'the tip falls, with its flower');
+    if (s.twig) continue;
+    assert.equal(s.pieces.at(-1).to, 1);
+    assert.ok(s.hang ? s.pieces[0].from === 0 : s.pieces[0].from > 0 && s.pieces[0].from < 0.5);
+    s.pieces.forEach((q, i) => {
+      const next = s.pieces[i + 1];
+      if (next) assert.equal(next.from, q.to);
+    });
+  }
 });
 test('switched off, life and death stays as it is, and goes on from there', () => {
   const c = new Cycle();
-  for (const stage of ['dying', 'shrinking', 'growing']) {
+  for (const stage of ['dying', 'growing']) {
     until(c, stage);
     for (let i = 0; i < 200; i++) c.tick(true, DT);
     const was = [c.stage, c.grow, c.decay];
@@ -167,7 +204,7 @@ test('switched off, life and death stays as it is, and goes on from there', () =
   }
 });
 test('scrolling away heals everything, on or off, and never adds decay', () => {
-  for (const on of [true, false]) for (const stage of ['dying', 'shrinking', 'bare', 'growing']) {
+  for (const on of [true, false]) for (const stage of ['dying', 'bare', 'growing']) {
     const c = new Cycle(); until(c, stage); for (let i = 0; i < 100; i++) c.tick(true, DT);
     let seen = Math.min(1, c.grow), rot = c.decay;
     for (let p = 1; p >= 0; p -= 0.002) { c.tick(on, DT, Math.max(0, p), false); const now = Math.min(p, c.grow); assert.ok(Math.abs(now - seen) < 0.01, 'no jump'); assert.ok(c.decay <= rot); seen = now; rot = c.decay; }

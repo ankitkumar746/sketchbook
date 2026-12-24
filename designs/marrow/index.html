@@ -7,8 +7,34 @@
   <meta name="description" content="Something is asleep down there. Scroll to wake it.">
   <meta name="theme-color" content="#2b3b4b">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><g fill='%23c5281c'><circle cx='16' cy='8' r='7'/><circle cx='24' cy='16' r='7'/><circle cx='16' cy='24' r='7'/><circle cx='8' cy='16' r='7'/></g><circle cx='16' cy='16' r='5' fill='%23160a12'/></svg>">
+  <style>
+    /* In the page itself, so it shows before anything else has arrived. Nothing else is visible until everything is ready. */
+    html { background: #2b3b4b; }
+    html:not(.ready) body > :not(.loading) { visibility: hidden; }
+    .loading { --done: 0.06; position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; background: #2b3b4b; transition: opacity 0.7s, visibility 0.7s; }
+    .ready .loading { opacity: 0; visibility: hidden; pointer-events: none; }
+    .loading svg { width: 5rem; overflow: visible; fill: none; stroke: #dfe8ec; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transform-origin: 50% 100%; animation: appear 0.5s 0.25s both, breeze 3.4s ease-in-out infinite alternate; }
+    .loading .stem { stroke-dasharray: 1 2; stroke-dashoffset: calc(1 - var(--done)); transition: stroke-dashoffset 0.6s ease-out; }
+    .loading .soil { opacity: 0.35; }
+    .loading .leaf { transform-box: fill-box; transform: scale(clamp(0, (var(--done) - var(--from)) * 6, 1)); transition: transform 0.6s ease-out; }
+    .loading .right { transform-origin: 0 100%; }
+    .loading .left { transform-origin: 100% 100%; }
+    @keyframes appear { from { opacity: 0; } }
+    @keyframes breeze { from { transform: rotate(-2.5deg); } to { transform: rotate(2.5deg); } }
+    @media (prefers-reduced-motion: reduce) { .loading svg { animation: none; } .loading, .loading * { transition: none !important; } }
+  </style>
+  <noscript><style>.loading, .hint, .options { display: none !important; } html:not(.ready) body > :not(.loading) { visibility: visible; } .poster { display: block !important; }</style></noscript>
 </head>
 <body>
+  <div class="loading" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100">
+    <svg viewBox="0 0 60 100" aria-hidden="true">
+      <path class="soil" d="M14 98h32"/>
+      <path class="stem" pathLength="1" d="M30 98C27 80 34 66 31 48S27 20 31 6"/>
+      <path class="leaf right" style="--from: 0.4" d="M31 68c3-11 12-15 21-14-2 10-11 15-21 14z"/>
+      <path class="leaf left" style="--from: 0.62" d="M30 46c-2-11-10-16-19-16 1 10 9 16 19 16z"/>
+      <path class="leaf right" style="--from: 0.82" d="M29 26c2-9 9-12 16-11-1 8-8 12-16 11z"/>
+    </svg>
+  </div>
   <canvas aria-hidden="true"></canvas>
   <img class="poster" src="./poster.jpg" alt="A human skull facing you, overgrown with ferns, ivy, poppies and foxgloves" loading="lazy">
   <main>
