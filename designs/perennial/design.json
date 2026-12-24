@@ -1,0 +1,9 @@
+{
+  "title": "Perennial",
+  "description": "Something is asleep down there. Scroll slowly to wake it.",
+  "date": "2026-12-24",
+  "tools": ["three.js"],
+  "cover": "cover.jpg",
+  "coverAlt": "The top of a bare skull at dusk, its eyes just rising into view",
+  "credits": "LICENSES.txt"
+}

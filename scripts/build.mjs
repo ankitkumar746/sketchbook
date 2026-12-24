@@ -1,0 +1,50 @@
+// Builds every folder in designs/ and the main page into _site/.
+// node scripts/build.mjs            SITE_URL=https://... adds link previews, which need full addresses.
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+
+const root = join(import.meta.dirname, '..'), out = join(root, '_site');
+const site = process.env.SITE_URL?.replace(/\/+$/, '');
+const text = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const npm = (cwd, ...args) => execFileSync('npm', args, { cwd, stdio: 'inherit' });
+
+function preview(file, { title, description, path, cover }) {
+  if (!site) return;
+  const tags = { 'og:type': 'website', 'og:title': title, 'og:description': description, 'og:url': `${site}/${path}`, 'og:image': `${site}/${cover}` };
+  const html = readFileSync(file, 'utf8');
+  if (!html.includes('</head>')) throw new Error(`${file}: no </head>, so link previews cannot be added`);
+  writeFileSync(file, html.replace('</head>', () => `${Object.entries(tags).map(([k, v]) => `<meta property="${k}" content="${text(v)}">`).join('\n')}
+<meta name="twitter:card" content="summary_large_image">\n</head>`));
+}
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out);
+
+const designs = readdirSync(join(root, 'designs'), { withFileTypes: true }).filter((d) => d.isDirectory()).map(({ name }) => {
+  const dir = join(root, 'designs', name), to = join(out, name);
+  const info = JSON.parse(readFileSync(join(dir, 'design.json'), 'utf8'));
+  for (const k of ['title', 'description', 'date', 'tools', 'cover', 'coverAlt']) if (!info[k]) throw new Error(`designs/${name}/design.json: "${k}" is missing`);
+  if (existsSync(join(dir, 'package.json'))) {
+    if (process.env.CI || !existsSync(join(dir, 'node_modules'))) npm(dir, 'ci');
+    npm(dir, 'test', '--if-present');
+    npm(dir, 'run', 'build');
+    cpSync(join(dir, 'dist'), to, { recursive: true });
+  } else cpSync(dir, to, { recursive: true }); // plain HTML: nothing to build
+  for (const f of ['index.html', info.cover, info.credits]) if (f && !existsSync(join(to, f))) throw new Error(`designs/${name}: ${f} is missing from the built page`);
+  preview(join(to, 'index.html'), { ...info, path: `${name}/`, cover: `${name}/${info.cover}` });
+  return { name, ...info };
+}).sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name)); // newest first
+
+const cards = designs.map((d) => `
+    <article>
+      <a class="plate" href="./${d.name}/"><img src="./${d.name}/${text(d.cover)}" alt="${text(d.coverAlt)}"><h2>${text(d.title)}</h2></a>
+      <p>${text(d.description)}</p>
+      <p class="made">Made with ${text(d.tools.join(', '))}, ${new Date(d.date).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}.${d.credits ? ` <a href="./${d.name}/${text(d.credits)}">Credits</a>` : ''}</p>
+    </article>`).join('');
+const home = readFileSync(join(root, 'index.html'), 'utf8');
+if (!home.includes('<!-- designs -->')) throw new Error('index.html: the <!-- designs --> marker is missing');
+writeFileSync(join(out, 'index.html'), home.replace('<!-- designs -->', () => cards));
+cpSync(join(root, 'assets'), join(out, 'assets'), { recursive: true });
+preview(join(out, 'index.html'), { title: 'Sketchbook', description: 'Interactive visual experiments for the browser.', path: '', cover: `${designs[0].name}/${designs[0].cover}` });
+console.log(`Built ${designs.length} design(s) into _site/`);

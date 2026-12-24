@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<!-- The main page. scripts/build.mjs fills in the designs from each designs/<name>/design.json. -->
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sketchbook</title>
+  <meta name="description" content="Interactive visual experiments for the browser.">
+  <meta name="theme-color" content="#dbe3e4">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M5 23C9 5 15 5 14 16s5 9 13-7' fill='none' stroke='%23b3261a' stroke-width='4.5' stroke-linecap='round'/></svg>">
+  <style>
+    @font-face { font-family: Recursive; src: url(./assets/recursive.woff2) format('woff2'); font-weight: 300 1000; font-display: swap; }
+    :root { --paper: #dbe3e4; --ink: #1d3140; --soft: #456070; --red: #a3231a; background: var(--paper); color: var(--ink); font: 400 1.125rem/1.5 Recursive, system-ui, sans-serif; font-variation-settings: 'CASL' 1; }
+    * { box-sizing: border-box; }
+    body { max-width: 86rem; margin: 0 auto; padding: clamp(1.25rem, 4vw, 3.5rem); }
+    header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 3rem; margin-bottom: clamp(1.5rem, 4vw, 3rem); }
+    h1 { margin: 0; font-size: clamp(2.75rem, 9vw, 6.5rem); font-weight: 850; line-height: 0.95; letter-spacing: -0.035em; }
+    header p { margin: 0; max-width: 32ch; text-wrap: balance; color: var(--soft); }
+    main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(2.5rem, 6vw, 5rem) clamp(1.25rem, 3vw, 2.5rem); }
+    article:first-child { grid-column: 1 / -1; }
+    article p { margin: 0; max-width: 60ch; }
+    .made { color: var(--soft); }
+    a { color: var(--red); text-underline-offset: 0.2em; }
+    a:focus-visible { outline: 3px solid var(--red); outline-offset: 6px; }
+    .plate { display: block; color: inherit; text-decoration: none; }
+    .plate img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+    article:first-child img { aspect-ratio: auto; height: min(62.5vw, 74vh); }
+    h2 { margin: 1rem 0 0.25rem; font-size: clamp(1.75rem, 3.6vw, 2.75rem); font-weight: 750; line-height: 1.1; letter-spacing: -0.02em; }
+    .plate:hover h2, .plate:focus-visible h2 { color: var(--red); text-decoration: underline; text-decoration-thickness: 0.08em; }
+    @media (max-width: 44rem) { main { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Sketchbook</h1>
+    <p>Interactive pieces that run in your browser. Open one and play.</p>
+  </header>
+  <main><!-- designs -->
+  </main>
+</body>
+</html>
