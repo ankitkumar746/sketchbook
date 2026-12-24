@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { plantMaterial, instances, basis, V } from './shared.js';
+import { plantMaterial, instances, basis, V, U, CRUMBLE, ORDER_SPAN } from './shared.js';
 import { curlTable } from '../curl.js';
 import { noise3 } from '../rng.js';
 
@@ -94,10 +94,12 @@ export function buildMoss(bin, share, random) {
     birth.push(bin[o + 6] / 32767);
     tint.push(noise3(p.x * 5, p.y * 5, p.z * 5) * 0.75 + 0.25 * random());
   }
+  const sorted = Float32Array.from(birth).sort();
+  U.uOrder.value.forEach((_, i, order) => { const at = sorted.findIndex((b) => b > (i / 16) * ORDER_SPAN); order[i] = at < 0 ? 1 : at / n; });
   const material = plantMaterial({
-    attrs: 'attribute float aBirth, aTint;',
+    attrs: `attribute float aBirth, aTint;${CRUMBLE}`,
     deform: `
-      float g = smoothstep(aBirth, aBirth + 0.18, uGrow);
+      float g = smoothstep(aBirth, aBirth + 0.18, uMoss) * (1.0 - crumbled(clamp(orderOf(aBirth) + 0.2 * (fract(aTint * 91.0) - 0.5), 0.0, 1.0)));
       float spot = 0.55 * fract(aTint * 5.3); // moss dies in patches
       gWilt = smoothstep(spot, spot + 0.4, uDecay);
       p *= g * (1.0 - 0.4 * gWilt);

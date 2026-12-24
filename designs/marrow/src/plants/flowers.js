@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { plantMaterial, instances, basis, along, reaches, V } from './shared.js';
+import { plantMaterial, instances, basis, along, reaches, claim, V } from './shared.js';
 import { growth, smooth } from '../timeline.js';
 import { rng } from '../rng.js';
 
@@ -12,8 +12,8 @@ function petals(layers, cols, rows) {
     const g = new THREE.PlaneGeometry(2, 1, cols, rows).translate(0, 0.5, 0);
     const angle = ((i + offset) / n) * Math.PI * 2;
     const seed = random();
-    list.push([angle, layer, seed]);
-    g.setAttribute('aPetal', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [angle, layer, seed]).flat(), 3));
+    const number = list.push([angle, layer, seed]) - 1;
+    g.setAttribute('aPetal', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [angle, layer, seed, number]).flat(), 4));
     return g;
   }));
   const all = mergeGeometries(parts);
@@ -22,6 +22,7 @@ function petals(layers, cols, rows) {
 }
 // A petal is an arc of constant bend, swept around the flower's axis.
 const PETAL = `
+  piece(aPiece + aPetal.w);
   float lag = aPetal.y * uLayer.y;
   float u = p.x, b = smoothstep(lag, lag + 1.0 - uLayer.w, aBloom); // outer layers open first
   float v = p.y * (1.0 - uShape.z * u * u);
@@ -43,9 +44,9 @@ const PETAL = `
   n = normalize(-cos(a) * radial + vec3(0.0, sin(a), 0.0));
   p = radial * r + vec3(0.0, y, 0.0) + n * ruffle;
   n = normalize(n - round * slope * 0.6);
-  p *= (1.0 - 0.2 * gWilt) * holds(onset(aPhase) + 0.14 + 0.3 * fract(aPetal.z * 7.3) + 0.05 * aPetal.y);
+  p *= (1.0 - 0.2 * gWilt) * gKeep;
   gSoft = v * v * b; vP = vec2(u, v); vTint = aTint; vBloom = b; vLayer = aPetal.y;`;
-const HEAD_ATTRS = 'attribute vec3 aPetal; attribute float aBloom, aTint; uniform vec4 uShape, uLayer; uniform vec3 uShut, uOpen; varying float vBloom, vLayer;\n';
+const HEAD_ATTRS = 'attribute vec4 aPetal; attribute float aBloom, aTint, aPiece; uniform vec4 uShape, uLayer; uniform vec3 uShut, uOpen; varying float vBloom, vLayer;\n';
 
 const KINDS = {
   poppy: {
@@ -147,6 +148,8 @@ export class Heads {
     list.forEach((h, i) => { h.phase ??= -1 - i * 0.137; }); // below zero: it sits on the bone
     this.list = list;
     this.kind = k;
+    const each = k.petals.userData.list.length;
+    this.first = claim(list.length * each);
     const blank = list.map(() => new THREE.Matrix4());
     const shared = {
       aBloom: [1, list.map(() => 0)], aTint: [1, list.map((h) => h.hue)],
@@ -159,7 +162,7 @@ export class Heads {
     const centreMat = plantMaterial({
       attrs: 'attribute float aBloom, aTint;', deform: 'p *= mix(0.45, 1.0, aBloom) * step(0.02, aBloom);', through: 0, vertexColors: true, roughness: 0.75,
     });
-    this.meshes = [instances(k.petals, petalMat, blank, shared), instances(centre(kind), centreMat, blank, shared)];
+    this.meshes = [instances(k.petals, petalMat, blank, { ...shared, aPiece: [1, list.map((_, i) => this.first + i * each)] }), instances(centre(kind), centreMat, blank, shared)];
   }
 
   update(p) {
@@ -215,8 +218,9 @@ export function buildBells(stems, random) {
     }
   }
   const material = plantMaterial({
-    attrs: 'attribute float aBirth, aOpen, aTint;',
+    attrs: 'attribute float aBirth, aOpen, aTint, aPiece;',
     deform: `
+      piece(aPiece);
       float b = smoothstep(aBirth, aBirth + 0.18, uGrow);
       float v = p.y, th = p.x * 6.28318;
       float lip = smoothstep(0.8, 1.0, v) * aOpen * b;
@@ -225,7 +229,7 @@ export function buildBells(stems, random) {
       r += lip * (0.13 + 0.045 * cos(th * 5.0));
       float slope = mix(0.35, 0.05, v) + lip * 1.4;
       n = normalize(vec3(cos(th), -slope, sin(th)));
-      p = vec3(cos(th) * r, v * mix(0.7, 1.0, b) + lip * 0.10 * sin(th), sin(th) * r) * smoothstep(0.0, 0.7, b) * (1.0 - 0.3 * gWilt) * holds(onset(aPhase) + 0.15 + 0.45 * fract(aBirth * 57.0));
+      p = vec3(cos(th) * r, v * mix(0.7, 1.0, b) + lip * 0.10 * sin(th), sin(th) * r) * smoothstep(0.0, 0.7, b) * (1.0 - 0.3 * gWilt) * gKeep;
       gSoft = v * v * b; vP = vec2(th, v); vTint = aTint;`,
     color: `
       vec3 pink = mix(vec3(0.50,0.085,0.33), vec3(0.62,0.22,0.46), vTint);
@@ -237,10 +241,12 @@ export function buildBells(stems, random) {
       }`,
     through: 0.95, roughness: 0.5,
   });
+  const first = claim(list.length);
   const mesh = instances(g, material, list.map((l) => l.matrix), {
+    aPiece: [1, list.map((_, i) => first + i)],
     aBirth: [1, list.map((l) => l.birth)], aOpen: [1, list.map((l) => l.open)], aTint: [1, list.map((l) => l.tint)],
     aPhase: [1, list.map((l) => l.phase)], aFlex: [1, list.map((l) => l.flex)],
   });
-  mesh.userData.list = list;
+  Object.assign(mesh.userData, { list, first });
   return mesh;
 }

@@ -36,6 +36,22 @@ const designs = readdirSync(join(root, 'designs'), { withFileTypes: true }).filt
   return { name, ...info };
 }).sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name)); // newest first
 
+// A renamed design keeps its old addresses: each gets a small page that sends people on.
+for (const d of designs) for (const old of d.formerly ?? []) {
+  if (existsSync(join(out, old))) throw new Error(`designs/${d.name}/design.json: "${old}" is in use`);
+  mkdirSync(join(out, old));
+  writeFileSync(join(out, old, 'index.html'), `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>${text(d.title)}</title>
+<meta name="robots" content="noindex">
+<script>location.replace('../${d.name}/' + location.search)</script>
+<meta http-equiv="refresh" content="0; url=../${d.name}/">
+<p>This page is now called <a href="../${d.name}/">${text(d.title)}</a>.</p>
+</html>
+`);
+}
+
 const cards = designs.map((d) => `
     <article>
       <a class="plate" href="./${d.name}/"><img src="./${d.name}/${text(d.cover)}" alt="${text(d.coverAlt)}"><h2>${text(d.title)}</h2></a>

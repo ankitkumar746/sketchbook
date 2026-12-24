@@ -15,13 +15,14 @@ import { smooth, pose, mood, petalFall, handed } from './timeline.js';
 import { Turn } from './turn.js';
 import { Play, listen } from './play.js';
 import { tapStrength } from './sway.js';
-import { Cycle } from './cycle.js';
+import { Cycle, BLOOM_REST } from './cycle.js';
 import { Shed } from './shed.js';
 import { plantAt, rayAt } from './touch.js';
 
-const TITLE = 'Perennial';
+const TITLE = 'Marrow';
 const SECONDS = 10; // how long the whole thing takes to play, either way
 const TURNING = 0.3; // speed of "Keep turning", in radians per second: once round in 21 s
+const SPIN = 'decay'; // how it turns by itself unless the visitor chose otherwise: 'decay' (life and death), '1' (just turning) or 'off'
 const TOUCH = 0.85; // how hard a click pushes a flower
 const BASE = import.meta.env.BASE_URL;
 const root = document.documentElement;
@@ -55,13 +56,16 @@ function remember(key, value) {
   history.replaceState(null, '', `${location.pathname}${query.size ? `?${query}` : ''}`);
 }
 /** The corner with the options. A finger has no hover, so there a tap opens it for a few seconds. */
-function chooseSpin() {
+function chooseSpin(started) {
   const box = document.querySelector('.options'), all = [...box.querySelectorAll('.spin input')];
+  const chosen = query.get('spin') ?? SPIN;
   for (const input of all) {
-    input.checked = input.value === query.get('spin');
+    input.checked = input.value === chosen;
     input.addEventListener('change', () => {
       for (const other of all) if (other !== input) other.checked = false; // one at a time, or none
-      remember('spin', input.checked ? input.value : '');
+      const now = input.checked ? input.value : 'off';
+      remember('spin', now === SPIN ? '' : now);
+      if (input.checked) started();
     });
   }
   let timer;
@@ -77,7 +81,8 @@ function chooseSpin() {
 }
 
 async function start() {
-  const backdrop = chooseBackdrop(), spin = chooseSpin();
+  let p = 0, risen = 0; // progress, and how many seconds the skull has been all the way up
+  const turn = new Turn(), backdrop = chooseBackdrop(), spin = chooseSpin(() => { turn.level(); if (p === 1) risen = BLOOM_REST; }); // pressed by hand: no waiting
   const stage = new Stage(canvas, tier);
   const get = async (f, as) => {
     const r = await fetch(BASE + f);
@@ -102,21 +107,21 @@ async function start() {
   const petals = buildPetals(tier.petals, random), motes = buildMotes(tier.motes, random);
   for (const h of heads) h.update(1); // Shed needs to know where the open flowers are
   const shed = new Shed(heads, leaves, bells, rng(31)), cycle = new Cycle();
-  stage.scene.add(figure, title, petals, motes, shed.mesh);
+  stage.scene.add(figure, title, petals, motes);
 
-  const pointer = { x: 0, y: 0 }, turn = new Turn(), byHand = new THREE.Quaternion();
+  const pointer = { x: 0, y: 0 }, byHand = new THREE.Quaternion();
   let dpr = 1;
   sway.wobble = tryOut('wobble', 1);
   const play = new Play(tryOut('seconds', SECONDS));
-  const turning = TURNING * tryOut('turning', 1);
-  let p = 0, time = 0, last = 0, drawnGrow = -1, drawnInk = '';
+  const turning = TURNING * tryOut('turning', 1), living = tryOut('life', 1);
+  let time = 0, last = 0, drawnGrow = -1, drawnInk = '';
 
   /** How much of the garden is there: what the scroll has grown, less what the life-and-death turning has taken. */
   const grown = () => Math.min(p, cycle.grow);
   /** Draws one frame for progress p. Only a turn made by hand is remembered, and only until it plays back. */
   function draw(dt = 0) {
     const g = grown(), at = pose(p), m = mood(p) * (1 - 0.4 * cycle.gloom), hand = handed(p), free = 1 - hand;
-    U.uGrow.value = g; U.uDecay.value = cycle.decay; U.uTime.value = time;
+    U.uGrow.value = g; U.uDecay.value = cycle.decay; U.uMoss.value = Math.min(p, cycle.moss); U.uBare.value = cycle.bare; U.uTime.value = time;
     if (g !== drawnGrow) { for (const h of heads) h.update(g); drawnGrow = g; }
     // tall screens show more below the skull, so it has to start lower
     figure.position.y = (at.y < 0 ? at.y * stage.fit : at.y) + 0.022 * Math.sin(time * 0.55);
@@ -125,7 +130,7 @@ async function start() {
     else figure.quaternion.premultiply(byHand.identity().slerp(turn.q, hand));
     U.uDown.value.set(0, -1, 0).applyQuaternion(byHand.copy(figure.quaternion).invert());
     figure.updateMatrixWorld();
-    shed.tick(cycle.decay, figure, U.uDown.value, dt);
+    shed.tick(cycle.decay, figure, U.uDown.value, turn.spin.x, dt);
     sway.tick(figure.quaternion, dt); // before drawing, so plants answer in the same frame
     root.classList.toggle('turnable', hand === 1);
     root.classList.toggle('turning', turn.held);
@@ -137,7 +142,7 @@ async function start() {
     title.material.color.copy(stage.mix('text', 0));
     title.scale.setScalar(Math.min(1, 0.72 * stage.camera.aspect * stage.fit));
     petals.userData.place(time, dt);
-    const fall = petalFall(g) * (1 - smooth(0.45, 0.85, cycle.decay));
+    const fall = petalFall(g) * (1 - smooth(0.02, 0.35, cycle.decay));
     petals.userData.uniforms.uFall.value = fall; petals.userData.uniforms.uTime.value = time;
     petals.visible = fall > 0;
     const u = motes.material.uniforms;
@@ -145,6 +150,7 @@ async function start() {
     u.uFly.value = stage.blend.night; u.uScale.value = innerHeight * dpr * 1.87;
     const inkNow = `#${stage.mix('text', smooth(0.62, 0.8, p)).getHexString()}`;
     if (inkNow !== drawnInk) root.style.setProperty('--ink', drawnInk = inkNow);
+    root.classList.toggle('started', p > 0.06);
     root.style.setProperty('--start', 1 - smooth(0.01, 0.06, p));
     root.style.setProperty('--end', smooth(0.93, 0.985, p));
     stage.render(still.matches || turn.held || turn.spin.x !== 0 || turn.spin.y !== 0);
@@ -186,11 +192,11 @@ async function start() {
     play.tick(dt);
     p = play.p;
     stage.setBackdrop(backdrop.current, 1 - Math.exp(-dt * 3.5));
-    const { kind } = spin, up = play.way >= 0;
-    turn.auto = kind && handed(p) === 1 && up ? turning : 0;
+    const up = play.way >= 0;
+    risen = p === 1 && up ? risen + dt : 0;
+    turn.auto = spin.kind && risen >= BLOOM_REST ? turning : 0;
     turn.tick(dt);
-    cycle.tick(p === 1 && up && kind !== '1' ? kind : '', turn.held ? 0 : Math.max(0, Math.min(turning, turn.spin.x)) * dt, dt, !up);
-    if (!up && p < cycle.grow) cycle.grow = 1; // the scroll is in charge again
+    cycle.tick(spin.kind === 'decay', dt * living, p, up, shed.loose.length);
     if (ms > 0 && !restarted) adapt(ms); // before drawing, because resizing clears the canvas
     draw(dt);
   }
@@ -258,7 +264,7 @@ async function start() {
 
   if (import.meta.env.DEV) {
     // Lets the checks in tools/ draw exact moments without real scrolling.
-    window.__bloom = { stage, show(at, t = 12) { p = play.p = at; play.way = play.speed = 0; sway.reset(); petals.userData.reset(); cycle.reset(); shed.reset(); time = t; stage.setBackdrop(backdrop.current, 1); draw(); }, get state() { return { p, way: play.way, dpr, level: pace.level, settled: pace.settled, facing: new THREE.Vector3(0, 0, 1).applyQuaternion(figure.quaternion).toArray() }; }, turn, adapt, sway, petals, heads, figure, cycle, shed };
+    window.__bloom = { stage, show(at, t = 12) { p = play.p = at; play.way = play.speed = 0; sway.reset(); petals.userData.reset(); cycle.reset(); shed.reset(); time = t; stage.setBackdrop(backdrop.current, 1); draw(); }, get state() { return { p, way: play.way, dpr, level: pace.level, settled: pace.settled, facing: new THREE.Vector3(0, 0, 1).applyQuaternion(figure.quaternion).toArray() }; }, turn, adapt, draw, sway, petals, heads, figure, cycle, shed };
   }
   // Draw the busiest moment once while hidden, so shaders are compiled before anyone scrolls.
   const here = p;

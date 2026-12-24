@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /** One loose petal, cupped, 1 long and centred. */
-export function petalShape() {
+function petalShape() {
   const g = new THREE.PlaneGeometry(1, 1, 4, 5);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {

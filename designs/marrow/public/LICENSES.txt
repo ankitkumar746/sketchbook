@@ -1,4 +1,4 @@
-PERENNIAL: CREDITS AND LICENCES
+MARROW: CREDITS AND LICENCES
 
 The code of this piece is under the MIT License (see LICENSE in the repository).
 It uses the following work by other people, under their own terms.

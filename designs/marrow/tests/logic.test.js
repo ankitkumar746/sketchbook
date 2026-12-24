@@ -5,7 +5,7 @@ import { Turn } from '../src/turn.js';
 import { Play } from '../src/play.js';
 import { Sway, tapStrength } from '../src/sway.js';
 import { buildPetals } from '../src/air.js';
-import { Cycle, petalFalls, leafFalls, bellFalls } from '../src/cycle.js';
+import { Cycle, BLOOM_REST, BARE_REST } from '../src/cycle.js';
 import { Vector3, Quaternion, Ray } from 'three';
 import { curlTable } from '../src/curl.js';
 import { rng, noise3 } from '../src/rng.js';
@@ -17,6 +17,7 @@ test('skull starts low, faces exactly front at both ends and turns right round b
   }
   assert.ok(Math.cos(pose(0.32).yaw) < -0.95);
   assert.ok(pose(0).y < pose(1).y - 1);
+  assert.ok(pose(0).y + 1.3 < -Math.tan(Math.PI / 12) * pose(0).distance, 'starts out of sight, below the frame');
 });
 test('pose is clamped and has no jumps', () => {
   assert.deepEqual(pose(-3), pose(0));
@@ -126,31 +127,76 @@ test('a quick click blows petals further than a slow one, and only those nearby'
   assert.ok(quick.near > 3 * slow.near && slow.near > 0.1, `${quick.near} ${slow.near}`);
   assert.ok(quick.none > 5);
 });
-test('life and death takes one turn each way, over and over, and never jumps', () => {
-  for (const kind of ['fade', 'decay']) {
-    const c = new Cycle(), dt = 1 / 60, step = 0.3 * dt, turn = Math.round(2 * Math.PI / step), ends = [];
-    let before = 1, most = 0;
-    for (let i = 1; i <= turn * 4; i++) {
-      c.tick(kind, step, dt, false);
-      assert.ok(Math.abs(c.grow - before) < 0.008, `jumps by ${c.grow - before}`);
-      before = c.grow; most = Math.max(most, c.decay);
-      if (i % turn === turn - 2) ends.push(Math.round(c.grow * 10) / 10);
-    }
-    assert.deepEqual(ends, [0, 1, 0, 1]);
-    assert.equal(most, kind === 'decay' ? 1 : 0, 'only the decay kind rots');
+const DT = 1 / 60;
+const until = (c, stage, falling = 0) => { let n = 0; while (c.stage !== stage) { c.tick(true, DT, 1, true, falling); assert.ok(++n < 1e4, `never reaches ${stage}`); } return n * DT; };
+test('life and death goes round and round, without jumps, and rests in between', () => {
+  const c = new Cycle();
+  for (let round = 0; round < 2; round++) {
+    assert.ok(until(c, 'dying') >= Math.max(3, BLOOM_REST) - DT, 'rests in bloom');
+    assert.deepEqual([c.grow, c.decay], [1, 0]);
+    until(c, 'shrinking');
+    assert.deepEqual([c.grow, c.decay], [1, 1]);
+    until(c, 'bare');
+    assert.deepEqual([c.grow, c.decay], [0, 0]);
+    assert.ok(until(c, 'growing') >= Math.max(3, BARE_REST) - DT, 'rests as bare bone');
+    for (let was = c.grow; c.stage === 'growing'; was = c.grow) { c.tick(true, DT); assert.ok(c.grow - was < 0.002 && c.decay === 0); }
   }
 });
-test('switching life and death off brings the garden back; scrolling down does not', () => {
-  const c = new Cycle();
-  for (let i = 0; i < 700; i++) c.tick('decay', 0.3 / 60, 1 / 60, false);
-  assert.ok(c.decay > 0.5);
-  for (let i = 0; i < 700; i++) c.tick('', 0, 1 / 60, false);
-  assert.ok(c.grow === 1 && c.decay === 0);
-  c.grow = 0.4; c.tick('', 0, 1 / 60, true);
-  assert.equal(c.grow, 0.4);
+test('dead moss crumbles at a steady pace and never jumps', () => {
+  const c = new Cycle(); until(c, 'shrinking');
+  let was = 0;
+  while (c.stage === 'shrinking') { c.tick(true, DT); if (c.stage === 'bare') break; assert.ok(c.bare >= was && c.bare - was < 0.002 && c.moss === 1); was = c.bare; }
+  assert.ok(was > 0.99 && c.moss === 0 && c.bare === 0);
 });
-test('everything that can drop has dropped before the plants wither away', () => {
-  for (let i = 0; i < 500; i++) for (const when of [petalFalls(i * 0.13, i * 0.017, 4), leafFalls(i * 0.13, i * 0.017), bellFalls(i * 0.13, i * 0.017)]) assert.ok(when > 0.1 && when < 1, `${when}`);
+test('nothing shrinks while petals are still in the air', () => {
+  const c = new Cycle();
+  until(c, 'dying');
+  for (let i = 0; i < 6000; i++) c.tick(true, DT, 1, true, 3);
+  assert.deepEqual([c.stage, c.grow, c.decay], ['dying', 1, 1]);
+});
+test('switched off, life and death stays as it is, and goes on from there', () => {
+  const c = new Cycle();
+  for (const stage of ['dying', 'shrinking', 'growing']) {
+    until(c, stage);
+    for (let i = 0; i < 200; i++) c.tick(true, DT);
+    const was = [c.stage, c.grow, c.decay];
+    for (let i = 0; i < 900; i++) c.tick(false, DT);
+    assert.deepEqual([c.stage, c.grow, c.decay], was);
+    c.tick(true, DT);
+    assert.ok(Math.abs(c.grow - was[1]) + Math.abs(c.decay - was[2]) < 0.01);
+  }
+});
+test('scrolling away heals everything, on or off, and never adds decay', () => {
+  for (const on of [true, false]) for (const stage of ['dying', 'shrinking', 'bare', 'growing']) {
+    const c = new Cycle(); until(c, stage); for (let i = 0; i < 100; i++) c.tick(true, DT);
+    let seen = Math.min(1, c.grow), rot = c.decay;
+    for (let p = 1; p >= 0; p -= 0.002) { c.tick(on, DT, Math.max(0, p), false); const now = Math.min(p, c.grow); assert.ok(Math.abs(now - seen) < 0.01, 'no jump'); assert.ok(c.decay <= rot); seen = now; rot = c.decay; }
+    c.tick(on, DT, 0, false);
+    assert.deepEqual([c.grow, c.decay], [1, 0]);
+  }
+  const c = new Cycle(); until(c, 'dying'); for (let i = 0; i < 900; i++) c.tick(true, DT);
+  c.tick(false, DT, 0.98, false);
+  for (let i = 0; i < 600; i++) c.tick(false, DT, 1, true);
+  assert.deepEqual([c.grow, c.decay, c.stage], [1, 0, 'bloom'], 'also after only a nudge');
+});
+test('levelling stands the skull upright, keeps the way it faces, and gives in to a drag', () => {
+  const t = new Turn(), up = () => new Vector3(0, 1, 0).applyQuaternion(t.q).y;
+  t.auto = 0.3; t.by(0.4, 0); t.by(0, 1.2); t.by(0.5, 0.6);
+  assert.ok(up() < 0.7);
+  t.level();
+  const lean = [up()];
+  for (let i = 0; i < 720; i++) { t.tick(DT); lean.push(up()); }
+  const pace = lean.slice(1).map((v, i) => v - lean[i]);
+  assert.ok(pace[2] < 0.25 * Math.max(...pace), 'sets off gently');
+  assert.ok(lean[90] < 0.93 && lean[270] > 0.99, `takes a few seconds: ${lean[90]} ${lean[270]}`);
+  assert.ok(up() > 0.99999 && !t.levelling);
+  assert.ok(t.spin.x > 0.29, 'and it keeps turning');
+  t.held = true; t.drag(0, 0.8); t.held = false; t.spin.set(0, 0);
+  const tilted = up();
+  for (let i = 0; i < 240; i++) t.tick(DT);
+  assert.ok(Math.abs(up() - tilted) < 1e-6 && tilted < 0.8, 'the tilt you give it stays');
+  t.by(0, Math.PI); t.level(); for (let i = 0; i < 900; i++) t.tick(DT);
+  assert.ok(up() > 0.99, 'even from upside down');
 });
 test('fern tip is coiled near its roll when furled and far away when open', () => {
   const { data, nS, nU } = curlTable();

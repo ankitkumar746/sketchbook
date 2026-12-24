@@ -9,16 +9,31 @@ export const U = {
   uLag: { value: sway.lag }, uPoke: { value: sway.poke }, uPokeAt: { value: sway.pokeAt }, uPokeFlex: { value: sway.pokeFlex }, uPokeTip: { value: sway.pokeTip },
   uGrow: { value: 0 },
   uDecay: { value: 0 }, // 0 alive, 1 dead; see cycle.js
+  uMoss: { value: 0 }, uBare: { value: 0 }, // how far the moss has grown, and how much dead moss has crumbled away
+  uOrder: { value: new Float32Array(17) }, // what share of the moss grows before each moment; filled in by ground.js
   uDown: { value: new THREE.Vector3(0, -1, 0) }, // gravity in the skull's own space
   uTime: { value: 0 },
+  uPieces: { value: null }, // what every petal and leaf is doing; written by shed.js
   uTrans: { value: 1 }, // light coming through petals and leaves
 };
+
+// Petals and leaves that can drop each have a number, and 4 texels in uPieces: (size left, loose, wilt when it let go), then a matrix.
+export const PER_ROW = 64;
+let claimed = 0;
+export const claim = (n) => (claimed += n) - n;
+
+// Moss that grew last crumbles first. `order` spreads that evenly over the area, so it goes at a steady pace.
+export const ORDER_SPAN = 0.8;
+export const CRUMBLE = /* glsl */ `
+uniform float uMoss, uBare, uOrder[17];
+float orderOf(float birth){ float x = clamp(birth / ${ORDER_SPAN}, 0.0, 0.999) * 16.0; int i = int(x); return 1.0 - mix(uOrder[i], uOrder[i + 1], fract(x)); }
+float crumbled(float order){ return smoothstep(order * 0.74, order * 0.74 + 0.26, uBare); }
+`;
 
 // The same formulas as onset() and wilt() in cycle.js.
 const WILT = /* glsl */ `
 float onset(float phase){ return fract(abs(phase) * 3.7) * 0.3; }
 float wiltOf(float phase){ float a = onset(phase); return smoothstep(a, a + 0.4, uDecay); }
-float holds(float when){ return 1.0 - smoothstep(when - 0.025, when, uDecay); } // 1 until it drops off
 `;
 const HEAD = /* glsl */ `
 #include <common>
@@ -29,6 +44,16 @@ ${WILT}
 float gWilt; // how dead this plant is
 float gFlex;
 float gSoft = 0.0; // 0 where a petal is attached, 1 at its edge
+uniform highp sampler2D uPieces;
+float gKeep = 1.0, gLoose = 0.0; mat4 gMove;
+void piece(float number){
+  int i = int(number + 0.5); ivec2 at = ivec2(i % ${PER_ROW} * 4, i / ${PER_ROW});
+  vec4 s = texelFetch(uPieces, at, 0);
+  gKeep = s.x; gLoose = s.y;
+  if (gLoose < 0.5) return;
+  gWilt = s.z; // keeps the look it had when it let go
+  gMove = transpose(mat4(texelFetch(uPieces, at + ivec2(1, 0), 0), texelFetch(uPieces, at + ivec2(2, 0), 0), texelFetch(uPieces, at + ivec2(3, 0), 0), vec4(0.0, 0.0, 0.0, 1.0)));
+}
 float gLimp = 0.0; // 1 for things that bend along their length instead of tilting as one piece
 float ramp(float a, float b, float x){ return smoothstep(a, b, x); }
 vec3 sway(float phase, float flex){
@@ -44,7 +69,7 @@ vec3 give(vec3 at, float phase, float flex){
     // only the touched stem moves, bending from its root like a rod; things on the bone only near the finger
     vec3 r = at - uPokeAt[i].xyz;
     float x = min(flex / uPokeFlex[i], 1.15);
-    d += uPoke[i] * step(abs(phase - uPokeAt[i].w), 0.00004) * (phase < 0.0 ? exp(-dot(r, r) * 60.0) : x * x);
+    d += (1.0 - gLoose) * uPoke[i] * step(abs(phase - uPokeAt[i].w), 0.00004) * (phase < 0.0 ? exp(-dot(r, r) * 60.0) : x * x);
   }
   return d;
 }
@@ -61,18 +86,18 @@ vec3 bent = give(root, aPhase, gFlex);
 #ifdef USE_INSTANCING
   vec3 tilt = cross(normalize(root), bent) * 1.5;
   vec3 fold = vec3(0.0); // petals under the finger give way more than the head does
-  for (int i = 0; i < 4; i++) { vec3 r = localPos.xyz - uPokeTip[i]; fold += uPoke[i] * step(abs(aPhase - uPokeAt[i].w), 0.00004) * exp(-dot(r, r) * 45.0); }
+  for (int i = 0; i < 4; i++) { vec3 r = localPos.xyz - uPokeTip[i]; fold += (1.0 - gLoose) * uPoke[i] * step(abs(aPhase - uPokeAt[i].w), 0.00004) * exp(-dot(r, r) * 45.0); }
   // soft edges trail behind the middle
   localPos.xyz += cross(tilt * (1.0 + 0.7 * gSoft) / (1.0 + 0.6 * length(tilt)), localPos.xyz - root) + fold * gSoft * 1.1;
 #endif
 // a negative phase marks what clings to the bone: it may tilt, but not slide
 localPos.xyz += sway(aPhase, gFlex) + (bent - normalize(root) * dot(bent, bent) * 0.6) * step(0.0, aPhase);
-vec4 mvPosition = modelViewMatrix * localPos;
+vec4 mvPosition = gLoose > 0.5 ? viewMatrix * gMove * localPos : modelViewMatrix * localPos;
 gl_Position = projectionMatrix * mvPosition;
 `;
 const WORLD = /* glsl */ `
 #if defined( USE_ENVMAP ) || defined( DISTANCE ) || defined ( USE_SHADOWMAP ) || defined ( USE_TRANSMISSION ) || NUM_SPOT_LIGHT_COORDS > 0
-  vec4 worldPosition = modelMatrix * localPos;
+  vec4 worldPosition = gLoose > 0.5 ? gMove * localPos : modelMatrix * localPos;
 #endif
 `;
 const THROUGH = /* glsl */ `
@@ -112,6 +137,10 @@ export function plantMaterial({ attrs = '', deform, color = '', through = 0.5, s
     } else {
       shader.vertexShader = shader.vertexShader
         .replace('#include <beginnormal_vertex>', 'gFlex = aFlex; gWilt = wiltOf(aPhase); vTint = 0.0; vP = vec2(0.0); vec3 dP = position; vec3 objectNormal = normal; deform(dP, objectNormal); vWilt = gWilt; vShade = mix(0.3, 1.0, smoothstep(0.02, 0.34, gFlex));')
+        .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>
+          #ifdef USE_INSTANCING
+            if (gLoose > 0.5) transformedNormal = mat3(viewMatrix) * mat3(gMove) * mat3(instanceMatrix) * objectNormal;
+          #endif`)
         .replace('#include <begin_vertex>', 'vec3 transformed = dP;')
         .replace('#include <worldpos_vertex>', WORLD);
     }

@@ -8,7 +8,7 @@ const gpu = ['--use-angle=metal', '--enable-gpu'];
 const browser = await chromium.launch({ args: gpu });
 let failed = 0;
 const report = (name, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${detail}`); };
-async function open(options = {}, path = '/') {
+async function open(options = {}, path = '/?spin=off') {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, ...options });
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
@@ -31,7 +31,7 @@ const checks = {
     report('scrolling to the end and back restores the same picture', trip <= grain + 2 && worst(first, away) > 40, `difference ${trip}/255, grain alone ${grain}/255`);
   },
   async play() {
-    const page = await open({}, '/?seconds=3');
+    const page = await open({}, '/?seconds=3&spin=off');
     const state = () => page.evaluate(() => window.__bloom.state);
     const until = (f) => page.waitForFunction(f, null, { timeout: 15000 });
     await page.waitForTimeout(500);
@@ -66,7 +66,7 @@ const checks = {
     report('no sideways scroll after resizing', wide);
   },
   async turn() {
-    const page = await open({}, '/?seconds=2');
+    const page = await open({}, '/?seconds=2&spin=off');
     const facing = () => page.evaluate(() => window.__bloom.state.facing);
     const drag = async (dx, dy, hold) => {
       await page.mouse.move(640, 400); await page.mouse.down();
@@ -93,7 +93,7 @@ const checks = {
     report('no errors while turning', page.errors.length === 0, page.errors.join(' | ').slice(0, 300));
   },
   async touch() {
-    const page = await open({}, '/?seconds=2');
+    const page = await open({}, '/?seconds=2&spin=off');
     await page.mouse.move(640, 400); await page.mouse.wheel(0, 100);
     await page.waitForFunction(() => window.__bloom.state.p === 1); await page.waitForTimeout(2500);
     const spot = await page.evaluate(() => {
@@ -121,29 +121,73 @@ const checks = {
     report('"Keep turning" turns it left to right and is kept in the address', f[0] > 0.4 && page.url().includes('spin=1'), f.map((v) => v.toFixed(2)).join(' '));
     report('no errors while touching', page.errors.length === 0, page.errors.join(' | ').slice(0, 300));
   },
+  async byItself() {
+    const page = await open({}, '/?seconds=2');
+    const now = () => page.evaluate(() => { const { cycle: c, turn, state } = window.__bloom; return { decay: c.decay, stage: c.stage, turned: Math.abs(turn.q.y), p: state.p }; });
+    await page.mouse.move(640, 400); await page.mouse.wheel(0, 100);
+    await page.waitForFunction(() => window.__bloom.state.p === 1, null, { timeout: 9000 }); await page.waitForTimeout(2300);
+    const early = await now(); await page.waitForTimeout(3000); const late = await now();
+    report('it rests for 3 seconds once it is up', early.turned === 0 && early.stage === 'bloom', JSON.stringify(early));
+    report('then life and death starts by itself', late.turned > 0.1 && late.stage === 'dying' && late.decay > 0, JSON.stringify(late));
+    await page.mouse.move(1200, 40); await page.locator('.spin:has([value="decay"])').click();
+    report('switching it off is kept in the address', page.url().includes('spin=off'));
+    await page.reload(); await page.waitForFunction(() => document.documentElement.classList.contains('ready'));
+    report('and it stays off after a reload', (await page.locator('.spin input:checked').count()) === 0);
+    report('no errors when it starts by itself', page.errors.length === 0, page.errors.join(' | ').slice(0, 300));
+  },
   async cycle() {
-    const page = await open({}, '/?seconds=2&turning=2.5&spin=decay'); // 8 s for each turn
-    const now = () => page.evaluate(() => { const { cycle: c, shed, state } = window.__bloom; return { grow: c.grow, decay: c.decay, loose: shed.loose.filter((l) => l.alive).length, p: state.p }; });
+    const page = await open({}, '/?seconds=2&life=6&spin=decay');
+    const now = () => page.evaluate(() => { const { cycle: c, shed, state } = window.__bloom; return { stage: c.stage, grow: c.grow, decay: c.decay, loose: shed.loose.length, p: state.p }; });
     const until = (f) => page.waitForFunction(f, null, { timeout: 20000 });
+    const press = async (value) => { await page.mouse.move(1200, 40); await page.locator(`.spin:has([value="${value}"])`).click(); };
     await page.mouse.move(640, 400); await page.mouse.wheel(0, 100);
     await until(() => window.__bloom.state.p > 0.7);
     report('nothing decays while it comes up', (await now()).decay === 0);
     await until(() => window.__bloom.cycle.decay > 0.6);
-    report('petals drop as it dies', (await now()).loose > 20, `${(await now()).loose} in the air`);
-    await until(() => window.__bloom.cycle.grow < 0.1); await until(() => window.__bloom.cycle.grow > 0.9);
+    report('petals drop as it dies', (await now()).loose > 3, `${(await now()).loose} in the air`);
+    await press('decay');
+    const off = await now(); await page.waitForTimeout(1500); const later = await now();
+    report('switched off, it stays as it is', off.grow === later.grow && off.decay === later.decay && later.decay > 0.5, JSON.stringify(later));
+    await press('decay');
+    await until(() => window.__bloom.cycle.stage === 'bare'); await until(() => window.__bloom.cycle.stage === 'bloom');
     report('it goes bare and grows back', (await now()).decay === 0);
     await until(() => window.__bloom.cycle.decay > 0.3);
-    await page.mouse.wheel(0, -100); await until(() => window.__bloom.state.p === 0);
-    await page.mouse.move(1000, 40); await page.locator('.spin:has(:checked)').click();
-    await page.mouse.wheel(0, 100); await until(() => window.__bloom.state.p === 1); await page.waitForTimeout(500);
+    await page.mouse.move(640, 400); await page.mouse.wheel(0, -100); await until(() => window.__bloom.state.p === 0);
+    await press('decay');
+    await page.mouse.move(640, 400); await page.mouse.wheel(0, 100); await until(() => window.__bloom.state.p === 1); await page.waitForTimeout(500);
     const back = await now();
     report('after going down and up again it is in full bloom, without decay', back.grow === 1 && back.decay === 0, JSON.stringify(back));
-    await page.locator('.spin:has([value=fade])').click(); await page.locator('.spin:has([value="1"])').click();
+    await press('decay'); await press('1');
     report('only one kind of turning at a time', (await page.locator('.spin input:checked').count()) === 1 && page.url().includes('spin=1'));
+    const lean = () => page.evaluate(() => { const { x, z } = window.__bloom.turn.q; return 1 - 2 * (x * x + z * z); });
+    const pull = async () => { await page.mouse.move(640, 300); await page.mouse.down(); await page.mouse.move(640, 400, { steps: 8 }); await page.waitForTimeout(300); await page.mouse.up(); await page.waitForTimeout(1200); };
+    await pull(); const tilted = await lean(); await page.waitForTimeout(800);
+    report('while it turns by itself, the tilt you give it stays', tilted < 0.9 && Math.abs(await lean() - tilted) < 0.15, `${tilted.toFixed(2)} ${(await lean()).toFixed(2)}`);
+    await press('decay'); await page.waitForTimeout(6000);
+    report('pressing a turning button stands it upright', (await lean()) > 0.999);
     report('no errors in the life and death cycle', page.errors.length === 0, page.errors.join(' | ').slice(0, 300));
   },
+  async letGo() {
+    const page = await open();
+    // The same moment twice: with the falling petals still attached, and with all of them just let go.
+    const r = await page.evaluate(() => {
+      const { show, draw, cycle, shed, stage } = window.__bloom, canvas = document.querySelector('canvas');
+      show(1);
+      const shot = () => { draw(0); draw(0); /* shadows are redrawn every other frame; then once more without the film grain */ const c = new OffscreenCanvas(720, 450), x = c.getContext('2d'); stage.renderer.setRenderTarget(null); stage.renderer.clear(); stage.renderer.render(stage.scene, stage.camera); x.drawImage(canvas, 0, 0, 720, 450); return x.getImageData(0, 0, 720, 450).data; };
+      const apart = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 12) n++; return n; };
+      cycle.decay = 0.62;
+      for (const l of shed.items) l.when += l.falls ? 1 : 0;
+      const attached = shot(), again = shot();
+      for (const l of shed.items) l.when -= l.falls ? 1 : 0;
+      shed.last = 0;
+      const loose = shot(), n = shed.loose.length;
+      for (let i = 0; i < 40; i++) draw(1 / 60);
+      return { n, pieces: shed.items.length, fall: shed.items.filter((l) => l.falls).length, same: apart(attached, again), loose: apart(attached, loose), later: apart(attached, shot()) };
+    });
+    report('petals look exactly the same the moment they let go', r.n > 20 && r.same === 0 && r.loose <= 20 && r.later > 1000, JSON.stringify(r));
+  },
   async turnTouch() {
-    const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, '/?seconds=2');
+    const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, '/?seconds=2&spin=off');
     const cdp = await page.context().newCDPSession(page);
     const swipe = async (x, y, dx, dy) => {
       const send = (type, k) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + dx * k, y: y + dy * k }] });
@@ -237,7 +281,7 @@ for (const [k, f] of Object.entries(checks)) {
 }
 if (!only.length || only.includes('fps')) {
   await fps('while it plays', '/?seconds=9&spin=1', 0);
-  await fps('while it decays', '/?seconds=2&spin=decay', 4500);
+  await fps('while it decays', '/?seconds=2&spin=decay&life=2', 9000);
 } // alone, so nothing else is using the GPU
 await browser.close();
 process.exit(failed ? 1 : 0);
