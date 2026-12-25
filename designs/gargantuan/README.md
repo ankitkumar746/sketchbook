@@ -1,4 +1,4 @@
-# Undertow
+# Gargantuan
 
 A spinning black hole with a disk of glowing gas, after the one in *Interstellar*. Plain WebGL2, no libraries, no backend.
 

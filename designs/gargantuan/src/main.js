@@ -72,7 +72,7 @@ function start() {
   still.addEventListener('change', () => wake());
   load().catch((e) => { console.error(e); fallback(); });
   controls();
-  if (import.meta.env.DEV) window.undertow = { view, renderer, get look() { return look; }, get clock() { return clock; }, get quality() { return quality; }, set clock(x) { clock = x; } };
+  if (import.meta.env.DEV) window.gargantuan = { view, renderer, get look() { return look; }, get clock() { return clock; }, get quality() { return quality; }, set clock(x) { clock = x; } };
 }
 
 function controls() {

@@ -1,4 +1,4 @@
-UNDERTOW: CREDITS AND LICENCES
+GARGANTUAN: CREDITS AND LICENCES
 
 The code of this piece is under the MIT License (see LICENSE in the repository).
 

@@ -17,14 +17,14 @@ async function open(query = '', { init, ...options } = {}) {
   return page;
 }
 const close = (page) => page.context().close();
-const state = (page) => page.evaluate(() => ({ ...undertow.view.now, look: undertow.look }));
+const state = (page) => page.evaluate(() => ({ ...gargantuan.view.now, look: gargantuan.look }));
 
 // 1. The graphics card finds the same paths as kerr.js.
 {
   const page = await open(), W = 96, H = 60;
   for (const at of [{ r: 60, theta: 1.457 }, { r: 30, theta: 0.5 }, { r: 170, theta: 2.6 }]) {
     const view = { ...at, azimuth: 0, lens: at.r > 100 ? 0.09 : 0.2, tilt: -0.15, centre: [0.2, 0.1], density: 1 };
-    const [hits, sky] = await page.evaluate(([v, w, h]) => ['vec4(ray.r, float(ray.hits))', 'vec4(ray.sky, ray.free ? 1.0 : 0.0)'].map((what) => [...undertow.renderer.probe(v, w, h, what)]), [view, W, H]);
+    const [hits, sky] = await page.evaluate(([v, w, h]) => ['vec4(ray.r, float(ray.hits))', 'vec4(ray.sky, ray.free ? 1.0 : 0.0)'].map((what) => [...gargantuan.renderer.probe(v, w, h, what)]), [view, W, H]);
     const o = observer(SPIN, view.r, view.theta), offR = [], offSky = []; let other = 0;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const px = (((x + 0.5) / W) * 2 - 1 - view.centre[0]) * (W / H), py = ((y + 0.5) / H) * 2 - 1 - view.centre[1], c = Math.cos(view.tilt), s = Math.sin(view.tilt);
@@ -59,7 +59,7 @@ const state = (page) => page.evaluate(() => ({ ...undertow.view.now, look: under
 
   // 3. If the graphics card drops the page, it starts again.
   const again = page.waitForNavigation({ timeout: 8000 }).then(() => true, () => false);
-  await page.evaluate(() => undertow.renderer.gl.getExtension('WEBGL_lose_context').loseContext());
+  await page.evaluate(() => gargantuan.renderer.gl.getExtension('WEBGL_lose_context').loseContext());
   ok('recovers from a lost graphics context', await again && await page.waitForFunction(() => document.documentElement.classList.contains('ready'), null, { timeout: 15000 }).then(() => true, () => false));
   await close(page);
 }
@@ -67,7 +67,7 @@ const state = (page) => page.evaluate(() => ({ ...undertow.view.now, look: under
 // 4. Phones.
 for (const [name, width, height] of [['phone', 390, 844], ['phone on its side', 844, 390], ['small phone', 320, 568]]) {
   const page = await open('', { viewport: { width, height }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
-  const fit = await page.evaluate(() => { const c = undertow.renderer.gl.canvas; return { pixels: c.width * c.height, wide: document.documentElement.scrollWidth <= innerWidth, inside: [...document.querySelectorAll('h1, form, .hint')].every((e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; }) }; });
+  const fit = await page.evaluate(() => { const c = gargantuan.renderer.gl.canvas; return { pixels: c.width * c.height, wide: document.documentElement.scrollWidth <= innerWidth, inside: [...document.querySelectorAll('h1, form, .hint')].every((e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; }) }; });
   ok(`${name}: everything fits`, fit.wide && fit.inside && fit.pixels < 2.25e6, `${(fit.pixels / 1e6).toFixed(2)} M pixels`);
   if (name === 'phone') {
     await page.evaluate(() => { const c = document.querySelector('canvas'); c.setPointerCapture = () => {}; const send = (type, id, x) => c.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x, clientY: 300, bubbles: true })); send('pointerdown', 1, 180); send('pointerdown', 2, 220); send('pointermove', 1, 120); send('pointermove', 2, 280); send('pointerup', 1, 120); send('pointerup', 2, 280); });
@@ -94,7 +94,7 @@ for (const [name, width, height] of [['phone', 390, 844], ['phone on its side', 
 // Graphics chips that only offer the larger colour format.
 {
   const page = await open('', { init: () => { const real = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (name) { return name === 'EXT_color_buffer_float' ? null : real.call(this, name); }; } });
-  const lit = await page.evaluate(() => { const { gl } = undertow.renderer; undertow.renderer.render(undertow.view.frame(innerWidth, innerHeight), { look: 0, clock: 60, moving: true }); const px = new Uint8Array(4); gl.readPixels(gl.canvas.width * 0.6, gl.canvas.height * 0.52, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return px[0]; });
+  const lit = await page.evaluate(() => { const { gl } = gargantuan.renderer; gargantuan.renderer.render(gargantuan.view.frame(innerWidth, innerHeight), { look: 0, clock: 60, moving: true }); const px = new Uint8Array(4); gl.readPixels(gl.canvas.width * 0.6, gl.canvas.height * 0.52, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return px[0]; });
   ok('works with the larger colour format', lit > 60 && page.errors.length === 0, `${lit} ${page.errors[0] ?? ''}`);
   await close(page);
 }
@@ -102,9 +102,9 @@ for (const [name, width, height] of [['phone', 390, 844], ['phone on its side', 
 // 6. Reduced motion: nothing moves by itself, and drawing stops once the picture is sharp.
 {
   const page = await open('', { reducedMotion: 'reduce', init: () => { const real = window.requestAnimationFrame.bind(window); window.asked = 0; window.requestAnimationFrame = (f) => { window.asked++; return real(f); }; } });
-  const clock = await page.evaluate(() => undertow.clock); await page.waitForTimeout(2500);
+  const clock = await page.evaluate(() => gargantuan.clock); await page.waitForTimeout(2500);
   const before = await page.evaluate(() => asked); await page.waitForTimeout(700); const after = await page.evaluate(() => asked);
-  ok('reduced motion: still, and stops drawing', clock === await page.evaluate(() => undertow.clock) && before === after, `${before} frames`);
+  ok('reduced motion: still, and stops drawing', clock === await page.evaluate(() => gargantuan.clock) && before === after, `${before} frames`);
   await page.keyboard.press('Tab'); await page.focus('canvas'); await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(300);
   ok('reduced motion: still answers to keys', (await page.evaluate(() => asked)) > after);
   await close(page);
