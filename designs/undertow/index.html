@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Undertow</title>
+  <meta name="description" content="A spinning black hole, drawn by following light backwards along its bent paths.">
+  <meta name="theme-color" content="#050403">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23080604'/><circle cx='16' cy='15' r='8' fill='none' stroke='%23ffb45c' stroke-width='3'/><path d='M2 18q14 5 28-2' fill='none' stroke='%23ffe2b0' stroke-width='3' stroke-linecap='round'/></svg>">
+  <style>
+    html { background: #050403; }
+    html:not(.ready) body > :not(.loading) { visibility: hidden; }
+    .loading { --done: 0.03; position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; background: #050403; transition: opacity 0.9s, visibility 0.9s; }
+    .ready .loading { opacity: 0; visibility: hidden; pointer-events: none; }
+    .loading svg { width: 7rem; overflow: visible; fill: none; stroke-linecap: round; animation: appear 0.5s 0.2s both; }
+    .loading .track { stroke: #3a2716; stroke-width: 1; }
+    .loading .ring { stroke: #ffc27a; stroke-width: 2; stroke-dasharray: 1 2; stroke-dashoffset: calc(1 - var(--done)); transition: stroke-dashoffset 0.35s ease-out; }
+    @keyframes appear { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .loading svg { animation: none; } }
+  </style>
+  <script>
+    // If the page's own script cannot be fetched, show the picture instead of loading for ever.
+    addEventListener('error', (e) => { if (e.target.tagName === 'SCRIPT') document.documentElement.classList.add('flat', 'ready'); }, true);
+  </script>
+</head>
+<body>
+  <div class="loading" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="3">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="26"/><circle class="ring" cx="32" cy="32" r="26" pathLength="1" transform="rotate(-90 32 32)"/></svg>
+  </div>
+  <canvas tabindex="0" role="img" aria-label="A black hole at the right edge, ringed by glowing gas. Arrow keys go round it, plus and minus change the distance, Home goes back."></canvas>
+  <main>
+    <h1>Undertow</h1>
+    <form aria-label="Look">
+      <div class="switch">
+        <label><input type="radio" name="look" value="film" checked><span>Film</span></label>
+        <label><input type="radio" name="look" value="true"><span>True</span></label>
+      </div>
+      <p class="for-film">As cinema shows it: the same light all the way round.</p>
+      <p class="for-true">With the speed of the gas and the pull of the hole worked in: gas rushing towards you is brighter and bluer, gas rushing away dimmer and redder.</p>
+    </form>
+  </main>
+  <p class="hint">Drag to go round it. <span class="mouse">Scroll</span><span class="touch">Pinch</span> to move closer or away.</p>
+  <noscript><style>.loading, .hint, form { display: none !important; } html:not(.ready) body > main { visibility: visible; } body { background: #050403 url(./poster.jpg) center / cover; }</style></noscript>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

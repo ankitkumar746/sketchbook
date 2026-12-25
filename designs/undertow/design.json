@@ -1,0 +1,11 @@
+{
+  "title": "Undertow",
+  "description": "A spinning black hole, drawn by following light along its bent paths. Go round it.",
+  "date": "2026-12-25",
+  "tools": [
+    "WebGL2"
+  ],
+  "cover": "cover.jpg",
+  "coverAlt": "A black hole at the right edge, ringed by bands of golden gas that bend over and under it",
+  "credits": "LICENSES.txt"
+}
