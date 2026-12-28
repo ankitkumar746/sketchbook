@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Atom</title>
+  <meta name="description" content="Every element, from its electron clouds down to the quarks.">
+  <meta name="theme-color" content="#01131c">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2302202c'/><circle cx='16' cy='16' r='11' fill='%23064a58' stroke='%2341e0dc' stroke-width='1.6'/><circle cx='16' cy='16' r='6' fill='%23503a86' stroke='%23b78cff' stroke-width='1.2'/><circle cx='16' cy='16' r='2' fill='%23ff5f9f'/></svg>">
+  <style>
+    html { background: #01131c; }
+    html:not(.ready) body > :not(.loading) { visibility: hidden; }
+    .loading { --done: 0.03; position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: #01131c; transition: opacity 0.9s, visibility 0.9s; }
+    .ready .loading { opacity: 0; visibility: hidden; pointer-events: none; }
+    .loading svg { width: 7rem; overflow: visible; animation: appear 0.5s 0.2s both; }
+    .loading .ring { fill: rgb(20 150 160 / 0.12); stroke: #41e0dc; stroke-width: 1; stroke-dasharray: 100; stroke-dashoffset: calc(100 - 100 * var(--done)); transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset 0.35s ease-out; }
+    @keyframes appear { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .loading svg { animation: none; } }
+  </style>
+  <script>
+    // If the page's own script cannot be fetched, show the picture instead of loading for ever.
+    addEventListener('error', (e) => { if (e.target.tagName === 'SCRIPT') document.documentElement.classList.add('flat', 'ready'); }, true);
+  </script>
+</head>
+<body>
+  <div class="loading" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="3">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><circle class="ring" cx="16" cy="16" r="13" pathLength="100"/><circle cx="16" cy="16" r="1.8" fill="#ff5f9f"/></svg>
+  </div>
+  <canvas tabindex="0" role="img" aria-label="An atom. Arrow keys turn it, plus and minus zoom, Escape lets go of a chosen part."></canvas>
+  <svg class="over" aria-hidden="true"></svg>
+  <div class="labels" aria-hidden="true"></div>
+
+  <header>
+    <h1>Atom</h1>
+    <div class="element">
+      <button type="button" class="step" data-by="-1" aria-label="Previous element">‹</button>
+      <button type="button" class="chosen" aria-haspopup="dialog" aria-expanded="false" aria-controls="chooser"><small></small><b></b><span></span><i aria-hidden="true">▾</i></button>
+      <button type="button" class="step" data-by="1" aria-label="Next element">›</button>
+    </div>
+    <div id="chooser" class="chooser" role="dialog" aria-label="Choose an element" hidden>
+      <input type="search" placeholder="Name, symbol or number" aria-label="Search by name, symbol or number" autocomplete="off" spellcheck="false">
+      <p class="none" hidden>No such element.</p>
+      <div class="table"></div>
+    </div>
+  </header>
+
+  <nav class="parts" aria-label="Parts"><button type="button" class="parts-toggle" aria-expanded="false">Parts</button><div class="list"></div></nav>
+
+  <aside class="panel" aria-label="About the chosen part">
+    <div class="what" aria-live="polite"><h2></h2><p class="text"></p><div class="boxes"></div><dl></dl><p class="note"></p></div>
+    <figure class="chart"><svg role="img" aria-label="How likely electrons are at each distance from the nucleus, one hill for each shell"></svg><figcaption>Where the electrons are: chance by distance, one hill for each shell</figcaption></figure>
+    <details class="sources"><summary>Sources</summary><ul></ul></details>
+  </aside>
+
+  <p class="hint">Scroll or pinch to go in, down to the quarks. Drag to turn.</p>
+
+  <footer>
+    <div class="scale" role="status" aria-live="off"><span></span><output></output></div>
+    <div class="ladder" role="group" aria-label="How deep"><div class="rail"><i></i></div></div>
+    <div class="tools"><button type="button" class="cut" aria-pressed="true">Cut open</button><button type="button" class="play" hidden>Pause</button><button type="button" class="reset">Reset</button><button type="button" class="about" aria-haspopup="dialog">About</button></div>
+  </footer>
+
+  <dialog aria-label="About this model"><button type="button" class="close" aria-label="Close">×</button><h2>About this model</h2><div></div></dialog>
+  <p class="sorry" role="alert" hidden></p>
+  <noscript><style>.loading, header, nav, aside, .hint, footer { display: none !important; } body { background: #01131c url(./poster.jpg) center / cover; }</style></noscript>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

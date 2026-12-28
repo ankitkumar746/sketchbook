@@ -1,0 +1,9 @@
+{
+  "title": "Atom",
+  "description": "Every element, from its electron clouds down to the quarks.",
+  "date": "2026-12-29",
+  "tools": ["WebGL2"],
+  "cover": "cover.jpg",
+  "coverAlt": "The glowing electron cloud of an atom, shell inside shell, in dark teal water",
+  "credits": "LICENSES.txt"
+}
