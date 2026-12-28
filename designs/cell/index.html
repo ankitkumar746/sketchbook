@@ -32,12 +32,15 @@
       <g class="right"><circle class="skin" cx="32" cy="16" r="13"/><circle cx="32" cy="16" r="5" fill="#8f8ff0" fill-opacity="0.7"/></g>
     </svg>
   </div>
-  <canvas tabindex="0" role="img" aria-label="Two see-through cells with glowing cores drift together in teal water, become one, and split again. Arrow keys look round them."></canvas>
+  <canvas tabindex="0" role="img" aria-label="Two see-through cells with glowing cores drift together in teal water, become one, and split again, into two or into four. Arrow keys look round them."></canvas>
   <main>
     <h1>Cell</h1>
-    <button type="button">Pause</button>
+    <label class="speed"><span>Speed</span> <input type="range" aria-label="Speed" min="0.2" max="3" step="0.1" value="1"><output>1.0x</output></label>
+    <div class="choice look" role="group" aria-label="Water"><button type="button" value="teal" aria-pressed="true">Teal</button><button type="button" value="deep" aria-pressed="false">Deep</button><button type="button" value="dark" aria-pressed="false">Dark</button></div>
+    <div class="choice cells" role="group" aria-label="How many cells"><button type="button" value="two" aria-pressed="true">Two</button><button type="button" value="four" aria-pressed="false">Four</button></div>
+    <button type="button" class="play">Pause</button>
   </main>
-  <noscript><style>.loading, button { display: none !important; } html:not(.ready) body > main { visibility: visible; } body { background: #01131c url(./poster.jpg) center / cover; }</style></noscript>
+  <noscript><style>.loading, button, .speed { display: none !important; } html:not(.ready) body > main { visibility: visible; } body { background: #01131c url(./poster.jpg) center / cover; }</style></noscript>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

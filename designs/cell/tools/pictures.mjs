@@ -5,7 +5,7 @@ import sharp from 'sharp';
 const url = process.argv[2] ?? 'http://localhost:5173/', mac = process.platform === 'darwin' ? ['--use-angle=metal'] : [];
 const browser = await chromium.launch({ args: [...mac, '--enable-gpu'] });
 const page = await browser.newPage({ viewport: { width: 1200, height: 750 }, deviceScaleFactor: 1.5 });
-await page.goto(url + '?t=9.4'); await page.waitForFunction(() => document.documentElement.classList.contains('ready'));
+await page.goto(url + '?t=8.5'); await page.waitForFunction(() => document.documentElement.classList.contains('ready'));
 await page.addStyleTag({ content: 'main { display: none !important; }' }); await page.waitForTimeout(3000);
 const shot = await page.screenshot(); await browser.close();
 const at = (file) => new URL(`../public/${file}`, import.meta.url).pathname;
