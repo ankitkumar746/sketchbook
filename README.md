@@ -8,6 +8,7 @@ Interactive visual experiments for the browser: 3D, generative art and motion.
 
 | Design | What it does | Made with |
 |---|---|---|
+| [Cell](designs/cell/) | Two cells drift together, become one, and part again | WebGL2 |
 | [Gargantuan](designs/gargantuan/) | A spinning black hole, drawn by following light along its bent paths | WebGL2 |
 | [Marrow](designs/marrow/) | Something is asleep down there. Scroll to wake it | three.js |
 
@@ -46,4 +47,4 @@ Each design has its own packages, so upgrading one cannot break another.
 ## Licence
 
 Code: [MIT](LICENSE). Libraries, fonts and models keep their own licences, listed with each design
-([Gargantuan](designs/gargantuan/public/LICENSES.txt), [Marrow](designs/marrow/public/LICENSES.txt)). The main page uses [Recursive](https://github.com/arrowtype/recursive), under the [SIL Open Font License](assets/recursive-LICENSE.txt).
+([Cell](designs/cell/public/LICENSES.txt), [Gargantuan](designs/gargantuan/public/LICENSES.txt), [Marrow](designs/marrow/public/LICENSES.txt)). The main page uses [Recursive](https://github.com/arrowtype/recursive), under the [SIL Open Font License](assets/recursive-LICENSE.txt).
