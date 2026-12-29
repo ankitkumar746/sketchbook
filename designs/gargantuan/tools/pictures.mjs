@@ -10,4 +10,4 @@ await page.addStyleTag({ content: 'main, .hint { display: none !important; }' })
 const shot = await page.screenshot(); await browser.close();
 const at = (file) => new URL(`../public/${file}`, import.meta.url).pathname;
 await sharp(shot).jpeg({ quality: 82, mozjpeg: true }).toFile(at('poster.jpg'));
-await sharp(shot).resize(1200, 750).jpeg({ quality: 82, mozjpeg: true }).toFile(at('cover.jpg'));
+await sharp(shot).jpeg({ quality: 82, mozjpeg: true }).toFile(at('cover.jpg'));
